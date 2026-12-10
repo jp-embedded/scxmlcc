@@ -94,12 +94,11 @@ The `<parallel>` element encapsulates a set of child states which are simultaneo
 
 Generated machines store the active states and any siblings being entered in
 fixed-capacity lists sized from the chart. These lists do not allocate from
-the heap. `model.cur_state` still supports indexing, iteration, and `size()`,
-but it is no longer a `std::vector`. Event queues are separate and still use
-the supplied `std::pmr::memory_resource` in C++17 mode. Their capacity is not
-inferred from the chart. This is not a general no-heap guarantee: model strings
-can allocate during construction, and string events, tracing, and user code
-may allocate separately.
+the heap. The array-backed `model.cur_state` supports indexing, iteration,
+and `size()`. Event queues use the supplied `std::pmr::memory_resource` in
+C++17 mode; their capacity is not inferred from the chart. This is not a
+general no-heap guarantee: model strings can allocate during construction,
+and string events, tracing, and user code may allocate separately.
 
 #### Attributes
 
@@ -509,21 +508,21 @@ Where `my_machine` is your state machine and `1234` is the tcp port to use. This
 
 The [performance harness](../performance-test/README.md) runs the same SCXML
 charts and event sequences on scxmlcc, uSCXML, and Qt SCXML. It checks the
-active states after each event before timing. The measured
-interval includes processing each event until the machine is stable, but not
-loading the chart, constructing the machine, warming up, or checking the states.
+active states after each event before timing. The timed interval includes
+processing each event until the machine is stable, but excludes chart loading,
+construction, warm-up, and state checks.
 
 One run on an AMD Ryzen Threadripper PRO 7955WX (Ubuntu 24.04, GCC 13.3,
 `-O3 -DNDEBUG`) produced these medians over seven samples of 50,000 trace cycles:
 
 | Implementation | Flat switch (ns/event) | Equipment controller: 3 parallel regions (ns/event) |
 | --- | ---: | ---: |
-| scxmlcc (select-once parallel dispatch, default member pointers) | 10.2 | 35.7 |
-| scxmlcc (select-once parallel dispatch, `--stringevents`) | 14.8 | 35.7 |
-| uSCXML (`11013b76`, `large` interpreter) | 592.6 | 1,140.7 |
-| uSCXML (`11013b76`, `fast` interpreter) | 600.6 | 1,089.3 |
-| uSCXML (`11013b76`, generated ANSI C) | 44.5 | 140.0 |
-| Qt SCXML 6.4.2 (runtime-loaded) | 2,902.6 | 3,290.7 |
+| scxmlcc (`683e599`, default member pointers) | 10.6 | 25.3 |
+| scxmlcc (`683e599`, `--stringevents`) | 15.0 | 35.2 |
+| uSCXML (`11013b76`, `large` interpreter) | 612.2 | 1,116.0 |
+| uSCXML (`11013b76`, `fast` interpreter) | 615.4 | 1,123.4 |
+| uSCXML (`11013b76`, generated ANSI C) | 46.1 | 142.1 |
+| Qt SCXML 6.4.2 (runtime-loaded) | 2,958.8 | 3,358.6 |
 
 The controller has three concurrently active regions: equipment control,
 sensor monitoring, and communications monitoring. It exercises normal startup
@@ -542,46 +541,20 @@ then run `taskset -c 4 make -C performance-test run SAMPLES=7 CYCLES=50000`
 ### Parallel-region scaling
 
 The [scaling suite](../performance-test/README.md#parallel-region-dispatch-scaling)
-generates charts with independent on/off regions. Each event changes either
-one region (`toggle_one`) or every region (`toggle_all`). The first table
-isolates the earlier dispatcher refactor by comparing the original dispatcher
-(`5a7819a`) with select-once dispatch and vector storage (`5e40ae7`). Both
-runs used the machine and optimization flags above, pinned to CPU 4, with
-seven samples of 10,000 trace cycles per workload.
+generates charts with independent on/off regions. `toggle_one` changes one
+region per event, and `toggle_all` changes every region. `switch_config`
+alternates between two full-width parallel configurations, exercising exits
+and sibling insertion. The table shows median ns/event using default member
+pointers over nine samples of 50,000 trace cycles on the machine above.
 
-| Parallel regions | One reacts, before (ns/event) | One reacts, after | All react, before (ns/event) | All react, after |
-| ---: | ---: | ---: | ---: | ---: |
-| 2 | 217.6 | 22.3 | 423.4 | 25.9 |
-| 4 | 449.6 | 39.4 | 1,638.4 | 40.1 |
-| 8 | 911.6 | 94.8 | 6,476.7 | 172.2 |
-| 16 | 1,802.4 | 206.6 | 25,534.5 | 368.6 |
-
-The two workloads use different event sequences, so compare before and after
-within each workload. These are local transitions within each region; transitions
-that exit a parallel state still have more work to do. Reproduce the current
-run with `taskset -c 4 make -C performance-test parallel`.
-
-#### Fixed-capacity state storage
-
-This separate comparison keeps the select-once dispatcher on both sides and
-changes only how the active states and entering siblings are stored. The
-`switch_config` workload alternates between two full-width parallel
-configurations, exercising exits and sibling insertion. Times are median
-ns/event over nine samples of 50,000 trace cycles on the same machine and CPU.
-
-| Regions | One reacts: vector → array | All react: vector → array | Switch configurations: vector → array |
+| Regions | One reacts (ns/event) | All react (ns/event) | Switch configurations (ns/event) |
 | ---: | ---: | ---: | ---: |
-| 2 | 21.6 → 20.9 | 25.5 → 22.9 | 39.8 → 28.5 |
-| 4 | 36.9 → 26.4 | 38.2 → 37.8 | 77.9 → 65.3 |
-| 8 | 91.7 → 84.5 | 153.8 → 87.0 | 181.4 → 184.8 |
-| 16 | 190.9 → 189.9 | 356.2 → 325.9 | 577.5 → 608.1 |
+| 2 | 20.4 | 22.9 | 28.8 |
+| 4 | 25.4 | 38.7 | 65.8 |
+| 8 | 87.3 | 88.7 | 187.8 |
+| 16 | 191.5 | 325.3 | 604.2 |
 
-The change gives bounded storage, not a universal speedup. In a separate
-four-leaf nested test, initialization and 64 switches with pointer dispatch
-and fixed-buffer PMR queues went from **132 global allocation calls to zero**
-after construction. `sizeof(machine)` rose from 272 to 288 bytes; this excludes
-the event-queue buffer and the old vectors' heap storage. To reproduce the
-timing run:
+To reproduce the timing run:
 
 ```sh
 taskset -c 4 make -C performance-test parallel \
@@ -589,8 +562,10 @@ taskset -c 4 make -C performance-test parallel \
   PARALLEL_SAMPLES=9 PARALLEL_CYCLES=50000
 ```
 
-Set `SCXMLCC` to the compiler built from `5e40ae7` and use a separate `BUILD`
-directory to repeat the vector baseline.
+The [allocation regression](../src/test/fixed_capacity_parallel_lists.cpp)
+checks that initialization and repeated switches between nested configurations
+do not call global `new` after construction when using pointer dispatch and
+fixed-buffer PMR queues.
 
 ### Eventless stress tests
 
@@ -600,17 +575,6 @@ window. Header generation and C++ compilation are setup, not part of the timed
 measurement. Run `make -C performance-test stress`; use `STRESS_BUILD_TIMEOUT`
 to adjust the separate setup safety limit (600 seconds per stage by default).
 
-All six fixtures completed both before and after the parallel dispatch refactor.
-Each sample used a five-second observation window on the machine above:
-
-| Workload | Size | Before (`mark` entries/sec) | After (`mark` entries/sec) |
-| --- | ---: | ---: | ---: |
-| Transitions | 4 | 1,131,740 | 8,004,860 |
-| Transitions | 16 | 111,611 | 660,032 |
-| Transitions | 64 | 8,577 | 15,589 |
-| LCCA | 4 | 163,080 | 2,535,220 |
-| LCCA | 16 | 1,099 | 17,301 |
-| LCCA | 64 | 5.13 | 112.21 |
-
-These are deliberately extreme eventless workloads. The rates are not
-comparable to the event dispatch measurements above.
+These are deliberately extreme eventless workloads. The rates in
+`performance-test/build/results/stress.csv` are not comparable to the event
+dispatch measurements above.

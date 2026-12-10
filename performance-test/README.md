@@ -59,7 +59,7 @@ if the uSCXML development dependencies live outside the system search path.
   APIs of the uSCXML interpreters and Qt. For Qt, the adapter pumps the event loop until
   `reachedStableState`; it does not time just `submitEvent()`.
 - `uscxml-large` and `uscxml-fast` select the upstream microstep implementations
-  explicitly. The old `uscxml` selector is an alias for `uscxml-large`.
+  explicitly. `uscxml` is an alias for `uscxml-large`.
   `uscxml-c` instead builds and calls the generated C machine, excluding code
   generation and compilation from timing. A small host adapter supplies events
   and matches their names. The upstream transformer may briefly
