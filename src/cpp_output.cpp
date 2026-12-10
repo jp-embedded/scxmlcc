@@ -66,6 +66,15 @@ bool is_parallel(const scxml_parser::state &s)
 	return s.type && *s.type == "parallel";
 }
 
+bool has_eventless_transitions(const scxml_parser::state_list &states)
+{
+	return std::any_of(states.begin(), states.end(), [](const boost::shared_ptr<scxml_parser::state> &s) {
+		return std::any_of(s->transitions.begin(), s->transitions.end(), [](const boost::shared_ptr<scxml_parser::transition> &t) {
+			return t->event.empty();
+		});
+	});
+}
+
 bool is_state_descendant(const scxml_parser::state &s, const scxml_parser::state *parent)
 {
 	for (auto p = s.parent.get(); p; p = p->parent.get())
@@ -1248,8 +1257,8 @@ void cpp_output::gen_sc()
 			dispatch_event(e);
 		}
 		while (!model.finished) {
-			if (dispatch_event(&state::unconditional)) continue;
 )cpp";
+		if (has_eventless_transitions(states)) out << "\t\t\tif (dispatch_event(&state::unconditional)) continue;\n";
 		if (opt.thread_safe) out << "\t\t\tauto e_int = model.pop_event();\n\t\t\tif (!e_int) break;\n\t\t\tdispatch_event(*e_int);\n";
 		else out << R"cpp(			if (model.event_queue_int.empty()) break;
 			auto e_int = model.event_queue_int.front();

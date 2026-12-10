@@ -11,6 +11,9 @@
             <transition event="tick" target="left_next">
               <log label="left_transition" />
             </transition>
+            <transition event="mixed" target="left_next">
+              <log label="left_mixed_transition" />
+            </transition>
           </state>
           <state id="left_next">
             <onentry><log label="left_next_entry" /></onentry>
@@ -31,6 +34,9 @@
             <transition event="tick" target="right_next">
               <log label="right_transition" />
             </transition>
+            <transition event="mixed" target="right_target">
+              <log label="right_mixed_transition" />
+            </transition>
           </state>
           <state id="right_next">
             <onentry><log label="right_next_entry" /></onentry>
@@ -38,6 +44,18 @@
             <transition event="reset" target="right_old">
               <log label="right_reset_transition" />
             </transition>
+          </state>
+        </state>
+        <state id="right_target" initial="right_target_nested">
+          <onentry><log label="right_target_entry" /></onentry>
+          <onexit><log label="right_target_exit" /></onexit>
+          <state id="right_target_nested" initial="right_target_default">
+            <onentry><log label="right_target_nested_entry" /></onentry>
+            <onexit><log label="right_target_nested_exit" /></onexit>
+            <state id="right_target_default">
+              <onentry><log label="right_target_default_entry" /></onentry>
+              <onexit><log label="right_target_default_exit" /></onexit>
+            </state>
           </state>
         </state>
       </state>

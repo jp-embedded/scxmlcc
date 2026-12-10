@@ -62,6 +62,9 @@ std::set<std::string> active_states(sc_parallel_action_order &machine)
 	if (machine.model.In<sc_parallel_action_order::state_right_compound>()) states.insert("right_compound");
 	if (machine.model.In<sc_parallel_action_order::state_right_old>()) states.insert("right_old");
 	if (machine.model.In<sc_parallel_action_order::state_right_next>()) states.insert("right_next");
+	if (machine.model.In<sc_parallel_action_order::state_right_target>()) states.insert("right_target");
+	if (machine.model.In<sc_parallel_action_order::state_right_target_nested>()) states.insert("right_target_nested");
+	if (machine.model.In<sc_parallel_action_order::state_right_target_default>()) states.insert("right_target_default");
 	return states;
 }
 
@@ -118,6 +121,25 @@ TEST(scxml_conformance, parallel_actions_run_in_global_microstep_order)
 	EXPECT_EQ((std::set<std::string>{
 		"running", "regions", "left_region", "left_compound", "left_old",
 		"right_region", "right_compound", "right_old"
+	}), active_states(machine));
+}
+
+TEST(scxml_conformance, parallel_mixed_transitions_share_entry_planning)
+{
+	sc_parallel_action_order machine;
+	capture_logs([&] { machine.init(); });
+
+	const auto logs = capture_logs([&] {
+		machine.dispatch(&sc_parallel_action_order::state::event_mixed);
+	});
+	EXPECT_EQ((std::vector<std::string>{
+		"right_old_exit", "right_compound_exit", "left_old_exit",
+		"left_mixed_transition", "right_mixed_transition",
+		"left_next_entry", "right_target_entry", "right_target_nested_entry", "right_target_default_entry"
+	}), logs);
+	EXPECT_EQ((std::set<std::string>{
+		"running", "regions", "left_region", "left_compound", "left_next",
+		"right_region", "right_target", "right_target_nested", "right_target_default"
 	}), active_states(machine));
 }
 

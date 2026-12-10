@@ -65,6 +65,10 @@ then transition actions in document order, then entries in document order. The
 configuration, allowing the same state trace to be checked by the optional
 reference adapters.
 
+The GTest suite also dispatches `mixed`: one region takes a sibling transition
+while the other enters a compound target and its nested default states. It
+checks that the exits, actions, and entries still run in microstep order.
+
 ### `cross_region_internal_external.scxml`
 
 The source is a compound `<state>` containing a two-region `<parallel>`. Each

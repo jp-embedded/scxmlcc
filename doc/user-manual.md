@@ -98,9 +98,12 @@ heap. The array-backed `model.cur_state` supports indexing, iteration,
 and `size()` for stable configurations. Use `model.In<T>()` inside callbacks
 to query the configuration as states are being exited or entered. Event queues
 use the supplied `std::pmr::memory_resource` in C++17 mode; their capacity is
-not inferred from the chart. This is not a
-general no-heap guarantee: model strings can allocate during construction,
-and string events, tracing, and user code may allocate separately.
+not inferred from the chart. This is not a general no-heap guarantee: model
+strings can allocate during construction, and string events, tracing, and
+user code may allocate separately.
+
+If the chart has no eventless transitions, the parallel dispatcher skips
+the eventless selection pass and still processes queued internal events.
 
 #### Attributes
 
@@ -519,12 +522,12 @@ One run on an AMD Ryzen Threadripper PRO 7955WX (Ubuntu 24.04, GCC 13.3,
 
 | Implementation | Flat switch (ns/event) | Equipment controller: 3 parallel regions (ns/event) |
 | --- | ---: | ---: |
-| scxmlcc (default member pointers) | 10.7 | 41.7 |
-| scxmlcc (`--stringevents`) | 15.3 | 53.9 |
-| uSCXML (`11013b76`, `large` interpreter) | 617.7 | 1,128.9 |
-| uSCXML (`11013b76`, `fast` interpreter) | 608.3 | 1,110.9 |
-| uSCXML (`11013b76`, generated ANSI C) | 45.8 | 142.2 |
-| Qt SCXML 6.4.2 (runtime-loaded) | 2,997.7 | 3,358.7 |
+| scxmlcc (default member pointers) | 10.2 | 37.7 |
+| scxmlcc (`--stringevents`) | 14.6 | 49.9 |
+| uSCXML (`11013b76`, `large` interpreter) | 605.1 | 1,094.1 |
+| uSCXML (`11013b76`, `fast` interpreter) | 590.0 | 1,110.0 |
+| uSCXML (`11013b76`, generated ANSI C) | 44.6 | 138.8 |
+| Qt SCXML 6.4.2 (runtime-loaded) | 2,866.7 | 3,243.4 |
 
 The controller has three concurrently active regions: equipment control,
 sensor monitoring, and communications monitoring. It exercises normal startup
@@ -551,10 +554,10 @@ pointers over nine samples of 50,000 trace cycles on the machine above.
 
 | Regions | One reacts (ns/event) | All react (ns/event) | Switch configurations (ns/event) |
 | ---: | ---: | ---: | ---: |
-| 2 | 35.7 | 48.1 | 50.3 |
-| 4 | 50.9 | 127.1 | 118.2 |
-| 8 | 87.1 | 308.0 | 245.9 |
-| 16 | 266.8 | 748.8 | 579.6 |
+| 2 | 32.3 | 45.4 | 51.6 |
+| 4 | 44.5 | 108.7 | 101.0 |
+| 8 | 69.2 | 280.4 | 223.7 |
+| 16 | 224.7 | 693.8 | 551.7 |
 
 To reproduce the timing run:
 
