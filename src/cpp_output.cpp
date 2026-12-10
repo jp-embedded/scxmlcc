@@ -949,7 +949,6 @@ void cpp_output::gen_parallel_selection(std::size_t capacity)
 void cpp_output::gen_state_metadata(const scxml_parser::state &s)
 {
 	const auto index = state_indices.at(&s);
-	const auto parent = s.parent ? state_indices.at(s.parent.get()) : 0;
 	const auto end = subtree_ends[index];
 	const bool compound = compound_candidates.count(&s) != 0 && !is_parallel(s);
 	const bool final = s.type && *s.type == "final";
@@ -973,7 +972,7 @@ void cpp_output::gen_state_metadata(const scxml_parser::state &s)
 		}
 		out << "};" << endl;
 	}
-	out << tab << tab << tab << "static constexpr state::node_info metadata{index, " << parent << ", " << end
+	out << tab << tab << tab << "static constexpr state::node_info metadata{index, parent_t::index, " << end
 	    << ", state::node_kind::" << kind << ", &state_object<" << name << ">, ";
 	if (compound) {
 		out << "targets, " << initial.size() << ", &transition<default_transition_content, &state::initial, " << name;
@@ -1422,6 +1421,7 @@ void cpp_output::gen_sc()
 	}
 
 	if (sc.using_parallel) {
+		out << tab << tab << "enum : std::size_t { index = 0 };" << endl;
 		out << tab << tab << "static const void* id() { return &info(); }" << endl;
 		out << tab << tab << "static const state::node_info &info() {" << endl;
 		out << tab << tab << tab << "static constexpr std::size_t targets[]{";
@@ -1431,7 +1431,8 @@ void cpp_output::gen_sc()
 			comma = ", ";
 		}
 		out << "};" << endl;
-		out << tab << tab << tab << "static constexpr state::node_info metadata{0, 0, state::node_count, state::node_kind::root, &state_object<scxml>, targets, "
+		// The document wrapper has no parent; its own index is the sentinel.
+		out << tab << tab << tab << "static constexpr state::node_info metadata{index, index, state::node_count, state::node_kind::root, &state_object<scxml>, targets, "
 		    << sc.sc().initial.target.size() << ", &transition<default_transition_content, &state::initial, scxml";
 		for (const auto &id : sc.sc().initial.target) out << ", state_" << id;
 		out << ">::execute};" << endl;
