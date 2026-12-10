@@ -15,10 +15,21 @@
   <transition event="choose" cond="choice == 2" target="pass">
    <assign location="count" expr="2"/>
   </transition>
+  <transition event="fallback" cond="choice == 1" target="pass">
+   <assign location="count" expr="3"/>
+  </transition>
+  <transition event="fallback" target="pass"/>
+  <transition event="single" cond="choice == 1" target="pass"/>
+  <transition event="check_eventless" target="eventless"/>
  </state>
  <state id="pass"><!--   node-size-and-position x=230 y=230 w=75 h=75  -->
   <transition event="tick tock tock" cond="++attempts == 2">
    <assign location="count" expr="count + 1"/>
+  </transition>
+ </state>
+ <state id="eventless">
+  <transition cond="choice == 1" target="pass">
+   <assign location="count" expr="4"/>
   </transition>
  </state>
 </scxml>

@@ -192,6 +192,52 @@ TEST(event_list, distinct_inline_transitions_with_same_event_and_target)
 	}
 }
 
+template<> void sc_event_list::transition_actions<&sc_event_list::state::event_fallback,
+                                                 sc_event_list::state_init, sc_event_list::state_pass>::enter(sc_event_list::data_model &m)
+{
+	m.count = 5;
+}
+
+TEST(event_list, collision_falls_back_to_custom_action_when_inline_action_is_absent)
+{
+	for (int choice : {0, 1}) {
+		sc_event_list sc;
+		sc.model.choice = choice;
+		sc.init();
+		sc.dispatch(&sc_event_list::state::event_fallback);
+		EXPECT_TRUE(sc.model.In<sc_event_list::state_pass>());
+		EXPECT_EQ(choice == 1 ? 3 : 5, sc.model.count);
+	}
+}
+
+template<> void sc_event_list::transition_actions<&sc_event_list::state::event_single,
+                                                 sc_event_list::state_init, sc_event_list::state_pass>::enter(sc_event_list::data_model &m)
+{
+	m.count = 6;
+}
+
+TEST(event_list, direct_inline_guard_and_custom_action)
+{
+	sc_event_list sc;
+	sc.init();
+	sc.dispatch(&sc_event_list::state::event_single);
+	EXPECT_TRUE(sc.model.In<sc_event_list::state_init>());
+	sc.model.choice = 1;
+	sc.dispatch(&sc_event_list::state::event_single);
+	EXPECT_TRUE(sc.model.In<sc_event_list::state_pass>());
+	EXPECT_EQ(6, sc.model.count);
+}
+
+TEST(event_list, direct_eventless_guard_and_action)
+{
+	sc_event_list sc;
+	sc.model.choice = 1;
+	sc.init();
+	sc.dispatch(&sc_event_list::state::event_check_eventless);
+	EXPECT_TRUE(sc.model.In<sc_event_list::state_pass>());
+	EXPECT_EQ(4, sc.model.count);
+}
+
 TEST(event_list, targetless_action_with_repeated_event_descriptor)
 {
 	sc_event_list sc;

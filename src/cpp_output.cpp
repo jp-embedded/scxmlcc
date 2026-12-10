@@ -21,6 +21,7 @@
 #include <boost/smart_ptr/shared_ptr.hpp>
 #include <boost/smart_ptr/make_shared.hpp>
 #include <boost/algorithm/string/split.hpp>
+#include <algorithm>
 #include <set>
 #include <iostream>
 
@@ -34,6 +35,39 @@ string event_name(string event)
 	replace(name.begin(), name.end(), '.', '_'); // replace '.' with '_'
 	return name;
 }
+
+namespace {
+
+bool has_inline_content(const scxml_parser::transition &tr)
+{
+	return tr.condition || !tr.actions.empty();
+}
+
+// The source is implicit in the state. Use the same event names and effective
+// destination as the generated dispatch, including targetless transitions.
+std::vector<bool> transition_helpers(const scxml_parser::state &state)
+{
+	std::vector<bool> helpers(state.transitions.size(), false);
+	std::map<std::pair<string, string>, std::set<std::size_t>> keys;
+	for (std::size_t i = 0; i < state.transitions.size(); ++i) {
+		const auto &tr = *state.transitions[i];
+		const string target = tr.target.empty() ? "no_state" : "state_" + tr.target.front();
+		helpers[i] = has_inline_content(tr) && tr.event.size() > 1;
+		if (tr.event.empty()) keys[{"unconditional", target}].insert(i);
+		else for (const auto &event : tr.event) keys[{event_name(event), target}].insert(i);
+	}
+	for (const auto &key : keys) {
+		const auto &indices = key.second;
+		if (indices.size() > 1 && any_of(indices.begin(), indices.end(), [&](std::size_t i) {
+			return has_inline_content(*state.transitions[i]);
+		})) {
+			for (auto i : indices) helpers[i] = true;
+		}
+	}
+	return helpers;
+}
+
+} // namespace
 
 //todo set private/public/protected 
 
@@ -1025,10 +1059,11 @@ void cpp_output::gen_state(const scxml_parser::state &state)
 	//events
 
 	// Each descriptor selects the same transition content, keyed by its position in this state.
+	const auto helpers = transition_helpers(state);
 	std::map<std::string, std::vector<std::size_t>> event_map;
 	for (std::size_t i = 0; i < state.transitions.size(); ++i) {
 		const auto &tr = *state.transitions[i];
-		if (tr.condition || !tr.actions.empty()) {
+		if (helpers[i]) {
 			out << tab << tab << "template<" << classname() << "::event E, class S, class D> struct transition_content_" << i
 			    << " : transition_actions<E, S, D> {" << endl;
 			if (tr.condition) out << tab << tab << tab << "bool condition(data_model &m);" << endl;
@@ -1079,7 +1114,7 @@ void cpp_output::gen_state(const scxml_parser::state &state)
 			if (sc.using_parallel) tparams = "(this, sc, eval";
 			if (opt.debug == "clog" || opt.debug == "scxmleditor") tparams += ", __func__";
 			tparams += ")";
-			if (tr.condition || !tr.actions.empty()) {
+			if (helpers[*t]) {
 				const string dst = has_target ? target_classname : "no_state";
 				out << "transition<&state::" << event << ", " << state_classname << ", " << dst
 				    << (has_target && internal ? ", internal" : ", external")
@@ -1505,13 +1540,26 @@ void cpp_output::gen_actions()
 			out << endl;
 		}
 
-		// Keep inline content separate from the event/source/target key used by custom C++ callbacks.
+		// Use the public key for unique single-event transitions; keep inline
+		// content separate when the key is shared or there is an event list.
 		const auto &transitions = s->get()->transitions;
+		const auto helpers = transition_helpers(*s->get());
 		for (std::size_t i = 0; i < transitions.size(); ++i) {
 			const auto &tr = *transitions[i];
-			if (tr.actions.empty() && !tr.condition) continue;
-			const string declaration = "template<" + classname() + "::event E, class S, class D> inline ";
-			const string scope = classname() + "::state_" + s->get()->id + "::transition_content_" + to_string(i) + "<E, S, D>::";
+			if (!has_inline_content(tr)) continue;
+			const string source = classname() + "::state_" + s->get()->id;
+			string declaration, scope;
+			if (helpers[i]) {
+				declaration = "template<" + classname() + "::event E, class S, class D> inline ";
+				scope = source + "::transition_content_" + to_string(i) + "<E, S, D>::";
+			}
+			else {
+				const string event = tr.event.empty() ? "unconditional" : event_name(tr.event.front());
+				declaration = "template<> inline ";
+				scope = classname() + "::transition_actions<&" + classname() + "::state::" + event + ", " + source;
+				if (!tr.target.empty()) scope += ", " + classname() + "::state_" + tr.target.front();
+				scope += ">::";
+			}
 			if (!tr.actions.empty()) {
 				out << declaration << "void " << scope << "enter(" << classname() << "::data_model &m)" << endl;
 				out << '{' << endl;
