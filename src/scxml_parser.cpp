@@ -38,6 +38,11 @@ void scxml_parser::parse_scxml(const ptree &pt)
 		bool has_initial_child = false;
 		if(initial) split(m_scxml.initial.target, *initial, is_any_of(" "), token_compress_on);
 		m_scxml.name = xmlattr.get<string>("name", m_scxml.name);
+		const auto datamodel = xmlattr.get_optional<string>("datamodel");
+		if (datamodel && *datamodel != "null" && *datamodel != "cplusplus") {
+			cerr << "warning: unsupported datamodel '" << *datamodel
+			     << "' (expected 'null' or 'cplusplus'); generating C++ as usual" << endl;
+		}
 
 		for (ptree::const_iterator it = pt.begin(); it != pt.end(); ++it) {
 			if (it->first == "<xmlcomment>") ; // ignore comments

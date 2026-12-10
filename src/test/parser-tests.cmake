@@ -28,3 +28,7 @@ check_scxml(initial_sibling_target 1 "must be a descendant of state 'parent'" "$
 check_scxml(initial_nested_target 0 "^$" "${scxml}<state id='parent'>${initial}<state id='outer'><state id='child'/></state></state></scxml>")
 check_scxml(initial_root_child 0 "^$" "${scxml}${initial}<state id='child'/></scxml>")
 check_scxml(initial_root_missing_state 1 "does not name a state" "${scxml}${initial}<state id='other'/></scxml>")
+
+check_scxml(datamodel_null 0 "^$" "<scxml datamodel='null'><state id='ready'/></scxml>")
+check_scxml(datamodel_cplusplus 0 "^$" "<scxml datamodel='cplusplus'><state id='ready'/></scxml>")
+check_scxml(datamodel_unsupported 0 "unsupported datamodel 'ecmascript'" "<scxml datamodel='ecmascript'><state id='ready'/></scxml>")

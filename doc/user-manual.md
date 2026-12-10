@@ -26,7 +26,7 @@ This attribute is required and must be `"http://www.w3.org/2005/07/scxml"`.
 This attribute is required and must be `"1.0"`
 
 ##### `datamodel`
-Use `datamodel="cplusplus"` to indicate that the document contains C++ expressions or statements. Use `"null"` or omit the attribute for a chart that does not need inline data or C++ code. scxmlcc does not use this attribute to select a language or enforce data-model restrictions. See [Data Models](#data-models).
+Use `datamodel="cplusplus"` to indicate that the document contains C++ expressions or statements. Use `"null"` or omit the attribute for a chart that does not need inline data or C++ code. scxmlcc warns about other values but does not use this attribute to select a language or enforce data-model restrictions. See [Data Models](#data-models).
 
 ##### `binding`
 This attribute is currently ignored. Only `"early"` binding is currently supported, which means all data model objects are constructed when the state machine is constructed.
