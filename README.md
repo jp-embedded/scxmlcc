@@ -43,7 +43,7 @@ The folowing features are currently implemented:
 * Custom enter/exit state actions.
 * Custom transition actions and conditons.
 * Zero runtime overhead for emtpy actions and conditions.
-* LCA calculation is done (mostly) compile time.
+* The generated C++ state hierarchy determines which states a transition exits and enters. Parallel transition conflict checks also compute a common ancestor of the source and target types. In the SCXML specification, [LCCA](https://www.w3.org/TR/scxml/#LCCA) means *least common compound ancestor*; it is not the same as the nearest common ancestor of any two states.
 * Final states
 
 Next todo on the feature list is to complete the core constructs of the scxml standard. Most importantly, this include:
