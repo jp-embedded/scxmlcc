@@ -544,4 +544,58 @@ TEST(parallel_exit, 0)
 	EXPECT_TRUE(sc.model.In<sc_parallel_exit::state_stateA>());
 }
 
+TEST(select_once, inherited_targetless_candidate_runs_once)
+{
+	sc_select_once sc;
+	sc.init();
+	sc.dispatch(&sc_select_once::state::event_once);
+
+	EXPECT_EQ(1, sc.model.once_guard_evaluations);
+	EXPECT_EQ(1, sc.model.once_actions);
+	EXPECT_TRUE(sc.model.In<sc_select_once::state_left1>());
+	EXPECT_TRUE(sc.model.In<sc_select_once::state_right1>());
+	EXPECT_EQ(4, sc.model.cur_state.size());
+}
+
+TEST(select_once, targetless_candidate_coexists_with_independent_region_transition)
+{
+	sc_select_once sc;
+	sc.init();
+	sc.dispatch(&sc_select_once::state::event_mix);
+
+	EXPECT_EQ(1, sc.model.mix_guard_evaluations);
+	EXPECT_EQ(1, sc.model.mix_actions);
+	EXPECT_EQ(1, sc.model.region_mix_actions);
+	EXPECT_TRUE(sc.model.In<sc_select_once::state_left2>());
+	EXPECT_TRUE(sc.model.In<sc_select_once::state_right1>());
+	EXPECT_EQ(4, sc.model.cur_state.size());
+}
+
+TEST(select_once, descendant_candidate_wins_over_overlapping_ancestor)
+{
+	sc_select_once sc;
+	sc.init();
+	sc.dispatch(&sc_select_once::state::event_conflict);
+
+	EXPECT_TRUE(sc.model.In<sc_select_once::state_left1>());
+	EXPECT_TRUE(sc.model.In<sc_select_once::state_right2>());
+	EXPECT_FALSE(sc.model.In<sc_select_once::state_done>());
+	EXPECT_EQ(1, sc.model.region_conflict_actions);
+	EXPECT_EQ(0, sc.model.ancestor_conflict_actions);
+}
+
+TEST(select_once, same_signature_transitions_keep_distinct_inline_bodies)
+{
+	sc_select_once sc;
+	sc.init();
+	sc.dispatch(&sc_select_once::state::event_duplicate);
+
+	EXPECT_TRUE(sc.model.In<sc_select_once::state_done>());
+	EXPECT_EQ(1, sc.model.duplicate_guard_evaluations);
+	EXPECT_EQ(0, sc.model.first_duplicate_actions);
+	EXPECT_EQ(1, sc.model.second_duplicate_actions);
+	EXPECT_EQ(112, sc.model.nested_exit_order); // Both leaves, then their parent once.
+	EXPECT_EQ(1, sc.model.cur_state.size());
+}
+
 #endif

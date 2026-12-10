@@ -10,12 +10,21 @@ JOBS ?= 4
 CXXFLAGS ?= -O3 -DNDEBUG
 ENGINES ?= scxmlcc scxmlcc-string uscxml-large uscxml-fast uscxml-c qt
 CHARTS ?= flat controller
+CHART_DIR ?= $(ROOT)/charts
 CYCLES ?= 10000
 SAMPLES ?= 5
 TIMEOUT ?= 30
 STRESS_SIZES ?= 4 16 64
 STRESS_SECONDS ?= 5
 STRESS_BUILD_TIMEOUT ?= 600
+PARALLEL_REGIONS ?= 2 4 8 16
+PARALLEL_WORKLOADS ?= toggle_one toggle_all
+PARALLEL_ENGINES ?= scxmlcc
+PARALLEL_CYCLES ?= 10000
+PARALLEL_SAMPLES ?= 7
+PARALLEL_BUILD := $(BUILD)/parallel
+parallel_chart_names = $(foreach workload,$(PARALLEL_WORKLOADS),parallel_r$(1)_$(workload))
+PARALLEL_CHARTS := $(foreach regions,$(PARALLEL_REGIONS),$(call parallel_chart_names,$(regions)))
 
 include $(ROOT)/versions.mk
 include $(ROOT)/uscxml.mk
@@ -32,22 +41,33 @@ QT_SDK ?=
 QT_PREFIX := $(BUILD)/qt-prefix
 QT_SYSTEM_SCXML ?= 0
 
-.PHONY: help fetch build smoke run stress build-scxmlcc build-scxmlcc-string fetch-qt build-qt
+.PHONY: help fetch build smoke run stress parallel parallel-generate \
+	build-scxmlcc build-scxmlcc-string fetch-qt build-qt
 help:
 	@echo 'make fetch | build | smoke | run | stress'
-	@echo 'See README.md for prerequisites and benchmark settings (ENGINES, CHARTS, CYCLES, SAMPLES).'
+	@echo 'make parallel (PARALLEL_REGIONS, PARALLEL_WORKLOADS, PARALLEL_ENGINES, PARALLEL_CYCLES, PARALLEL_SAMPLES)'
+	@echo 'See README.md for prerequisites and benchmark settings.'
 
 fetch: $(if $(filter uscxml uscxml-%,$(ENGINES)),fetch-uscxml) $(if $(filter qt,$(ENGINES)),fetch-qt)
 build: $(addprefix build-,$(ENGINES))
 
 smoke: build
-	$(PYTHON) "$(ROOT)/results.py" smoke --root "$(ROOT)" --build "$(BUILD)" --engines $(ENGINES) --charts $(CHARTS) --timeout $(TIMEOUT)
+	$(PYTHON) "$(ROOT)/results.py" smoke --root "$(ROOT)" --chart-dir "$(CHART_DIR)" --build "$(BUILD)" --engines $(ENGINES) --charts $(CHARTS) --timeout $(TIMEOUT)
 
 run: build
-	$(PYTHON) "$(ROOT)/results.py" run --root "$(ROOT)" --build "$(BUILD)" --engines $(ENGINES) --charts $(CHARTS) --timeout $(TIMEOUT) \
+	$(PYTHON) "$(ROOT)/results.py" run --root "$(ROOT)" --chart-dir "$(CHART_DIR)" --build "$(BUILD)" --engines $(ENGINES) --charts $(CHARTS) --timeout $(TIMEOUT) \
 		--cycles $(CYCLES) --samples $(SAMPLES) --cxx "$(CXX)" --cxxflags="$(CXXFLAGS)" --scxmlcc "$(SCXMLCC)" \
 		--cc "$(CC)" --cflags="$(CFLAGS)" \
 		--uscxml-ref "$(USCXML_REF)" --qt-ref "$(if $(filter 1,$(QT_SYSTEM_SCXML)),system Qt 6.4.2,$(QT_REF))"
+
+parallel: parallel-generate
+	$(MAKE) --no-print-directory run BUILD="$(PARALLEL_BUILD)" CHART_DIR="$(PARALLEL_BUILD)/charts" \
+		CHARTS="$(PARALLEL_CHARTS)" ENGINES="$(PARALLEL_ENGINES)" \
+		CYCLES="$(PARALLEL_CYCLES)" SAMPLES="$(PARALLEL_SAMPLES)" TIMEOUT="$(TIMEOUT)"
+
+parallel-generate:
+	$(PYTHON) "$(ROOT)/parallel.py" --output-dir "$(PARALLEL_BUILD)/charts" \
+		--regions $(PARALLEL_REGIONS) --workloads $(PARALLEL_WORKLOADS)
 
 build-scxmlcc: $(addprefix $(BUILD)/bin/scxmlcc-pointer-,$(CHARTS))
 build-scxmlcc-string: $(addprefix $(BUILD)/bin/scxmlcc-string-,$(CHARTS))
@@ -61,19 +81,19 @@ $(SCXMLCC): compiler
 	@test -x "$@"
 endif
 
-$(BUILD)/generated/%-pointer.h: $(ROOT)/charts/%.scxml $(SCXMLCC)
+$(BUILD)/generated/%-pointer.h: $(CHART_DIR)/%.scxml $(SCXMLCC)
 	@mkdir -p "$(@D)"
 	"$(SCXMLCC)" -o "$@" "$<"
 
-$(BUILD)/generated/%-string.h: $(ROOT)/charts/%.scxml $(SCXMLCC)
+$(BUILD)/generated/%-string.h: $(CHART_DIR)/%.scxml $(SCXMLCC)
 	@mkdir -p "$(@D)"
 	"$(SCXMLCC)" --stringevents -o "$@" "$<"
 
-$(BUILD)/generated/%.inc: $(ROOT)/charts/%.scxml $(ROOT)/state-checks.py
+$(BUILD)/generated/%.inc: $(CHART_DIR)/%.scxml $(ROOT)/state-checks.py
 	@mkdir -p "$(@D)"
 	$(PYTHON) "$(ROOT)/state-checks.py" "$<" "$@"
 
-$(BUILD)/generated/%.events.inc: $(ROOT)/charts/%.scxml $(ROOT)/state-checks.py
+$(BUILD)/generated/%.events.inc: $(CHART_DIR)/%.scxml $(ROOT)/state-checks.py
 	@mkdir -p "$(@D)"
 	$(PYTHON) "$(ROOT)/state-checks.py" "$<" "$@" events
 

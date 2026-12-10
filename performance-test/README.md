@@ -74,6 +74,43 @@ if the uSCXML development dependencies live outside the system search path.
   records the hardware, toolchain, and revisions. The report represents these
   charts, APIs, and build settings, not a general ranking of SCXML engines.
 
+## Parallel-region dispatch scaling
+
+Run the dedicated scaling suite separately from the shared comparison charts:
+
+```sh
+make -C performance-test parallel
+```
+
+By default this generates 2-, 4-, 8-, and 16-region charts for both workloads,
+builds `scxmlcc`'s pointer-dispatch adapter with `-O3 -DNDEBUG`, and takes seven
+samples of 10,000 trace cycles per chart. Results are written to
+`performance-test/build/parallel/results/`, leaving the regular comparison
+results untouched. To pin the complete run to a CPU, for example:
+
+```sh
+taskset -c 4 make -C performance-test parallel
+```
+
+Each chart has the same structure: a top-level parallel state with the requested
+number of independent regions, each containing an `off` and `on` state.
+`toggle_one` changes one region per event, visiting every region and returning
+all of them to `off` during each trace cycle. `toggle_all` uses the same chart
+shape but each event changes every region. Their cycles contain 2N and 2 events
+respectively for N regions; the report normalizes elapsed time per event.
+
+Before timing, the shared checked-trace adapter verifies every state (active and
+inactive) after every event, including that the trace returns to its initial
+configuration. It then warms up for 64 cycles. Generation and compilation are
+outside the timed interval. The checked-trace report, raw CSV, and environment
+metadata are saved alongside the generated charts and binaries. To compare
+another engine supported by the harness, set `PARALLEL_ENGINES`, for example
+`PARALLEL_ENGINES='scxmlcc scxmlcc-string'`. Region counts, workloads, cycles,
+and sample count can be overridden with `PARALLEL_REGIONS`,
+`PARALLEL_WORKLOADS`, `PARALLEL_CYCLES`, and `PARALLEL_SAMPLES`.
+
+### Adding a shared chart
+
 To add another shared chart, use SCXML constructs supported by all selected
 engines, give the document a C++-compatible `name` matching the filename stem,
 and put a `.trace` file beside it. On each row, list the event followed by all

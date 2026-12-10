@@ -26,6 +26,7 @@
 #include "eventless_s.h"
 #include "stringevents_s.h"
 #include "parallel_exit_s.h"
+#include "select_once_s.h"
 
 #include <gtest/gtest.h>
 #include <thread>

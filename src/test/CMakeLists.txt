@@ -75,6 +75,7 @@ scxmlcc_generator(
     ${CMAKE_CURRENT_SOURCE_DIR}/eventless.scxml
     ${CMAKE_CURRENT_SOURCE_DIR}/stringevents.scxml
     ${CMAKE_CURRENT_SOURCE_DIR}/parallel_exit.scxml
+    ${CMAKE_CURRENT_SOURCE_DIR}/select_once.scxml
   TARGETS
     test_scxml
   )

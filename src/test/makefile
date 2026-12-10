@@ -43,7 +43,7 @@ test.gen += $(patsubst %.scxml,%_ts.h,$(test.scxml))
 # These don't compile 
 baremetal_skip := test364_b.h test372_b.h test412_b.h test504_b.h test505_b.h test506_b.h test533_b.h test570_b.h test576_b.h 
 baremetal_skip += conditional_b.h event_tokens_b.h issue_69_b.h issue_94_b.h issue_97_b.h lcca_parallel_b.h parallel_exit_b.h
-baremetal_skip += stringevents_b.h
+baremetal_skip += stringevents_b.h select_once_b.h
 test.gen := $(filter-out $(baremetal_skip),$(test.gen))
 
 clean: gtest.clean
@@ -67,4 +67,3 @@ include gtest.mk
 	xsltproc cpp.xsl $^ > $@
 
 .DELETE_ON_ERROR:
-

@@ -98,6 +98,9 @@
     <CustomBuild Include="..\..\test\parallel_exit.scxml">
       <Filter>Source Files</Filter>
     </CustomBuild>
+    <CustomBuild Include="..\..\test\select_once.scxml">
+      <Filter>Source Files</Filter>
+    </CustomBuild>
     <CustomBuild Include="..\..\test\test377.txml" />
     <CustomBuild Include="..\..\test\test378.txml" />
   </ItemGroup>

@@ -88,7 +88,7 @@ If not all children of a `<paralel>` state is included, the remaining children w
 
 This construct is currently only partially implemented. Also, other constructs may currently not work correctly in combination with parallel states.
 
-scxmlcc is made to generate efficient code, so it is worth mentioning that when using parallel states, performance will degrade compared to state machines without parallel states, because the state machine now has to maintain a list of active states instead of a single active state. However if perfomance is not critical this will probaly not be significant.
+Parallel machines maintain a list of active states and select transitions across those states before executing them. See [Parallel-region scaling](#parallel-region-scaling) for how dispatch time changes as regions are added.
 
 The `<parallel>` element encapsulates a set of child states which are simultaneously active.
 
@@ -509,12 +509,12 @@ One run on an AMD Ryzen Threadripper PRO 7955WX (Ubuntu 24.04, GCC 13.3,
 
 | Implementation | Flat switch (ns/event) | Equipment controller: 3 parallel regions (ns/event) |
 | --- | ---: | ---: |
-| scxmlcc (`8275892`, default member pointers) | 10.7 | 335.7 |
-| scxmlcc (`8275892`, `--stringevents`) | 15.1 | 338.6 |
-| uSCXML (`11013b76`, `large` interpreter) | 608.5 | 1,100.5 |
-| uSCXML (`11013b76`, `fast` interpreter) | 619.6 | 1,129.0 |
-| uSCXML (`11013b76`, generated ANSI C) | 46.3 | 142.0 |
-| Qt SCXML 6.4.2 (runtime-loaded) | 2,972.9 | 3,353.7 |
+| scxmlcc (select-once parallel dispatch, default member pointers) | 10.2 | 35.7 |
+| scxmlcc (select-once parallel dispatch, `--stringevents`) | 14.8 | 35.7 |
+| uSCXML (`11013b76`, `large` interpreter) | 592.6 | 1,140.7 |
+| uSCXML (`11013b76`, `fast` interpreter) | 600.6 | 1,089.3 |
+| uSCXML (`11013b76`, generated ANSI C) | 44.5 | 140.0 |
+| Qt SCXML 6.4.2 (runtime-loaded) | 2,902.6 | 3,290.7 |
 
 The controller has three concurrently active regions: equipment control,
 sensor monitoring, and communications monitoring. It exercises normal startup
@@ -524,12 +524,35 @@ before timing. With `--stringevents`, the lookup is part of the measurement,
 as it is for named-event dispatch in the other engines. uSCXML's generated C
 runner uses a small host adapter to supply and match events. Qt's measurement
 also includes its event-loop work, not just queue submission. These numbers
-characterize the tested charts and APIs: scxmlcc led on the flat switch,
-while uSCXML's generated C led on the parallel controller. The controller
-does not measure how performance scales with the number of parallel regions.
+characterize the tested charts and APIs. The controller
+measures one three-region workload, not how performance scales as regions are added.
 See the [setup instructions](../performance-test/README.md#run-the-comparison),
 then run `taskset -c 4 make -C performance-test run SAMPLES=7 CYCLES=50000`
 (substitute a CPU available on your machine) to regenerate the summary and raw samples.
+
+### Parallel-region scaling
+
+The [scaling suite](../performance-test/README.md#parallel-region-dispatch-scaling)
+generates charts with independent on/off regions. Each event changes either
+one region (`toggle_one`) or every region (`toggle_all`). The table compares
+scxmlcc's default member-pointer dispatch before and after the parallel
+dispatcher was changed to select each transition once and execute it directly.
+Baseline: `5a7819a`. Both runs used the machine and optimization flags above,
+pinned to CPU 4, with seven samples of 10,000 trace cycles per workload.
+
+| Parallel regions | One reacts, before (ns/event) | One reacts, after | All react, before (ns/event) | All react, after |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 | 217.6 | 22.3 | 423.4 | 25.9 |
+| 4 | 449.6 | 39.4 | 1,638.4 | 40.1 |
+| 8 | 911.6 | 94.8 | 6,476.7 | 172.2 |
+| 16 | 1,802.4 | 206.6 | 25,534.5 | 368.6 |
+
+The two workloads use different event sequences, so compare before and after
+within each workload. These are local transitions within each region; transitions
+that exit a parallel state still have more work to do. Reproduce the current
+run with `taskset -c 4 make -C performance-test parallel`.
+
+### Eventless stress tests
 
 The upstream uSCXML **Transitions** and **LCCA** charts are separate runtime
 stress tests. They measure repeated entries into `mark` over a fixed observation
@@ -537,12 +560,17 @@ window. Header generation and C++ compilation are setup, not part of the timed
 measurement. Run `make -C performance-test stress`; use `STRESS_BUILD_TIMEOUT`
 to adjust the separate setup safety limit (600 seconds per stage by default).
 
-In a five-second scxmlcc run on the machine above, all six fixtures completed:
+All six fixtures completed both before and after the parallel dispatch refactor.
+Each sample used a five-second observation window on the machine above:
 
-| Workload (`mark` entries/sec) | Size 4 | Size 16 | Size 64 |
+| Workload | Size | Before (`mark` entries/sec) | After (`mark` entries/sec) |
 | --- | ---: | ---: | ---: |
-| Transitions | 1,131,740 | 111,611 | 8,577 |
-| LCCA | 163,080 | 1,099 | 5.13 |
+| Transitions | 4 | 1,131,740 | 8,004,860 |
+| Transitions | 16 | 111,611 | 660,032 |
+| Transitions | 64 | 8,577 | 15,589 |
+| LCCA | 4 | 163,080 | 2,535,220 |
+| LCCA | 16 | 1,099 | 17,301 |
+| LCCA | 64 | 5.13 | 112.21 |
 
 These are deliberately extreme eventless workloads. The rates are not
 comparable to the event dispatch measurements above.

@@ -3,6 +3,7 @@
 import argparse
 import csv
 import json
+import os
 import platform
 import re
 import shlex
@@ -38,6 +39,16 @@ def cpu_name():
         return platform.processor() or platform.machine()
 
 
+def cpu_affinity():
+    get_affinity = getattr(os, "sched_getaffinity", None)
+    if get_affinity is None:
+        return None
+    try:
+        return sorted(get_affinity(0))
+    except OSError:
+        return None
+
+
 def count_events(trace):
     return sum(
         1
@@ -50,6 +61,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("smoke", "run"))
     parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--chart-dir", type=Path)
     parser.add_argument("--build", type=Path, required=True)
     parser.add_argument("--engines", nargs="+", required=True)
     parser.add_argument("--charts", nargs="+", required=True)
@@ -70,9 +82,11 @@ def main():
     ):
         parser.error("timeout, cycles and samples must be positive")
 
+    chart_dir = opts.chart_dir or opts.root / "charts"
+
     workloads = {}
     for chart in opts.charts:
-        scxml = opts.root / "charts" / (chart + ".scxml")
+        scxml = chart_dir / (chart + ".scxml")
         trace = scxml.with_suffix(".trace")
         for engine in opts.engines:
             binary = {
@@ -108,6 +122,7 @@ def main():
     metadata = {
         "platform": platform.platform(),
         "cpu": cpu_name(),
+        "cpu_affinity": cpu_affinity(),
         "compiler": command(
             [*shlex.split(opts.cxx), "--version"], opts.timeout
         ).splitlines()[0],
@@ -124,6 +139,7 @@ def main():
         metadata["scxmlcc_version"] = command(
             [opts.scxmlcc, "--version"], opts.timeout
         ).splitlines()[0]
+        metadata["scxmlcc_compiler"] = str(opts.scxmlcc.resolve())
     if any(
         engine == "uscxml" or engine.startswith("uscxml-") for engine in opts.engines
     ):
@@ -146,7 +162,9 @@ def main():
         writer.writerows(rows)
     (results / "environment.json").write_text(json.dumps(metadata, indent=2) + "\n")
     summary = [
-        "# Event dispatch to a stable state",
+        "# Parallel-region dispatch scaling"
+        if all(chart.startswith("parallel_r") for chart in opts.charts)
+        else "# Event dispatch to a stable state",
         "",
         f"{metadata['cpu']} · {metadata['compiler']} · {opts.samples} samples of {opts.cycles:,} trace cycles.",
         "",

@@ -1,0 +1,61 @@
+<scxml initial="running" name="select_once" version="0.9" xmlns="http://www.w3.org/2005/07/scxml">
+  <datamodel>
+    <data id="choice" expr="0"/>
+    <data id="once_guard_evaluations" expr="0"/>
+    <data id="once_actions" expr="0"/>
+    <data id="mix_guard_evaluations" expr="0"/>
+    <data id="mix_actions" expr="0"/>
+    <data id="region_mix_actions" expr="0"/>
+    <data id="region_conflict_actions" expr="0"/>
+    <data id="ancestor_conflict_actions" expr="0"/>
+    <data id="duplicate_guard_evaluations" expr="0"/>
+    <data id="first_duplicate_actions" expr="0"/>
+    <data id="second_duplicate_actions" expr="0"/>
+    <data id="nested_exit_order" expr="0"/>
+  </datamodel>
+  <state id="running">
+    <parallel id="workers">
+      <state id="left" initial="left1">
+        <state id="left1">
+          <transition event="mix" target="left2">
+            <assign location="region_mix_actions" expr="region_mix_actions + 1"/>
+          </transition>
+        </state>
+        <state id="left2"/>
+      </state>
+      <state id="right" initial="right1">
+        <state id="right1">
+          <transition event="conflict" target="right2">
+            <assign location="region_conflict_actions" expr="region_conflict_actions + 1"/>
+          </transition>
+        </state>
+        <state id="right2"/>
+      </state>
+      <parallel id="nested_workers">
+        <onexit><assign location="nested_exit_order" expr="nested_exit_order * 10 + 2"/></onexit>
+        <state id="nested_a">
+          <onexit><assign location="nested_exit_order" expr="nested_exit_order * 10 + 1"/></onexit>
+        </state>
+        <state id="nested_b">
+          <onexit><assign location="nested_exit_order" expr="nested_exit_order * 10 + 1"/></onexit>
+        </state>
+      </parallel>
+    </parallel>
+    <transition event="once" cond="++once_guard_evaluations > 0">
+      <assign location="once_actions" expr="once_actions + 1"/>
+    </transition>
+    <transition event="mix" cond="++mix_guard_evaluations > 0">
+      <assign location="mix_actions" expr="mix_actions + 1"/>
+    </transition>
+    <transition event="conflict" target="done">
+      <assign location="ancestor_conflict_actions" expr="ancestor_conflict_actions + 1"/>
+    </transition>
+    <transition event="duplicate" cond="choice == 1" target="done">
+      <assign location="first_duplicate_actions" expr="first_duplicate_actions + 1"/>
+    </transition>
+    <transition event="duplicate" cond="++duplicate_guard_evaluations > 0" target="done">
+      <assign location="second_duplicate_actions" expr="second_duplicate_actions + 1"/>
+    </transition>
+  </state>
+  <final id="done"/>
+</scxml>

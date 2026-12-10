@@ -28,6 +28,7 @@
 #include "eventless_t.h"
 #include "stringevents_t.h"
 #include "parallel_exit_t.h"
+#include "select_once_t.h"
 
 #include <gtest/gtest.h>
 #include <thread>
@@ -77,4 +78,3 @@ TEST(timer_switch, 1)
 }
 
 #endif
-

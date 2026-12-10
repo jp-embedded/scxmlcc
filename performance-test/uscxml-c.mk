@@ -26,7 +26,7 @@ $(USCXML_C_TRANSFORM): build-uscxml-library
 	$(CMAKE) --build "$(USCXML_C_BUILD)" --parallel "$(JOBS)" --target uscxml-transform
 	@test -x "$@"
 
-$(USCXML_C_GENERATED_DIR)/uscxml-c-%.c: $(ROOT)/charts/%.scxml $(USCXML_C_TRANSFORM)
+$(USCXML_C_GENERATED_DIR)/uscxml-c-%.c: $(CHART_DIR)/%.scxml $(USCXML_C_TRANSFORM)
 	@mkdir -p "$(@D)"
 	"$(USCXML_C_TRANSFORM)" -t c -i "$<" -o "$@"
 

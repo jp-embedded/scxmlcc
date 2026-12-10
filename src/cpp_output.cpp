@@ -67,6 +67,26 @@ std::vector<bool> transition_helpers(const scxml_parser::state &state)
 	return helpers;
 }
 
+// At a compound state only one child is active. At a parallel state all
+// regions are active. The parser lists parents before their descendants.
+std::size_t parallel_capacity(const scxml_parser::state_list &states)
+{
+	std::map<const scxml_parser::state *, std::size_t> widths;
+	for (auto i = states.rbegin(); i != states.rend(); ++i) {
+		const auto *parent = (*i)->parent.get();
+		const auto width = std::max(std::size_t(1), widths[i->get()]);
+		auto &parent_width = widths[parent];
+		if (parent && parent->type && *parent->type == "parallel") parent_width += width;
+		else parent_width = std::max(parent_width, width);
+	}
+	return widths[nullptr];
+}
+
+std::size_t transition_slots(const scxml_parser::state &state)
+{
+	return state.transitions.size() + !state.initial.target.empty();
+}
+
 } // namespace
 
 //todo set private/public/protected 
@@ -77,13 +97,33 @@ string cpp_output::state_composite_t()	{ return "composite"; }
 string cpp_output::state_parallel_t()	{ return "parallel"; }
 string cpp_output::state_final_t()	{ return "final"; }
 string cpp_output::state_actions_t()	{ return "state_actions"; }
-	
+
+void cpp_output::gen_parallel_transition(const string &type, const string &actions, bool has_target)
+{
+	const bool named_trace = opt.debug == "clog" || opt.debug == "scxmleditor";
+	out << tab << tab << "bool operator ()(S *s, " << classname()
+	    << " &sc, state::eval_data &eval, std::size_t transition_id";
+	if (named_trace) out << ", const char* ename";
+	if (has_target) out << ", bool local = false";
+	out << ") {" << endl;
+	out << tab << tab << tab << "return eval.select<" << type << ">(s, sc, transition_id," << endl;
+	out << tab << tab << tab << tab << "[this, &sc] { return " << actions << "::condition(sc.model); }, ";
+	if (has_target) out << "state::eval_data::make_exit_mask<&exits>, local";
+	else out << "nullptr, false";
+	if (named_trace) out << ", ename";
+	out << ");" << endl << tab << tab << '}' << endl;
+	out << tab << tab << "std::size_t execute(S*" << (has_target ? " s, " : ", ") << classname() << " &sc, ";
+	if (has_target) out << "std::size_t slot";
+	else out << "std::size_t";
+	out << ", const char*";
+	if (named_trace) out << " ename";
+	out << ")" << endl << tab << tab << '{' << endl;
+}
+
 void cpp_output::gen_transition_base()
 {
-	string ret = state_t() + "*";
-	if (sc.using_parallel) ret = state_t() + "::state_list";
-	string empty = "0";
-	if (sc.using_parallel) empty = "state::state_list()";
+	const string ret = state_t() + "*";
+	const bool named_trace = opt.debug == "clog" || opt.debug == "scxmleditor";
 
 	out << tab << "class no_state {};" << endl; 
 	out << tab << "enum transition_type { external, internal };" << endl; 
@@ -100,20 +140,14 @@ void cpp_output::gen_transition_base()
 	out << tab << "};" << endl;
 	out << endl;
 
-	// lcca calculation for transition
 	if (sc.using_parallel) {
-		out << tab << tab << "struct lcca_not_fonud_t { char c[2]; };" << endl;
-		out << tab << tab << "template<class A> static char lcca_test(const A*);" << endl;
-		out << tab << tab << "template<class A> static lcca_not_fonud_t lcca_test(...);" << endl;
-		out << tab << tab << "template<class A, class B, bool F = sizeof(lcca_test<A>(static_cast<B*>(nullptr))) == 1> struct lcca" << endl;
-		out << tab << tab << "{" << endl;
-		out << tab << tab << tab << "typedef typename lcca<typename A::parent_t, B>::type type; " << endl;
-		out << tab << tab << "};" << endl;
-		out << tab << tab << "template<class A, class B> struct lcca<A, B, true>" << endl;
-		out << tab << tab << "{" << endl;
-		out << tab << tab << tab << "typedef A type; " << endl;
-		out << tab << tab << "};" << endl;
-		out << endl;
+		out << R"cpp(	// Closest common state type in the generated hierarchy.
+	template<class A, class B, bool Shared = std::is_base_of<A, B>::value>
+	struct common_ancestor : common_ancestor<typename A::parent_t, B> {};
+	template<class A, class B>
+	struct common_ancestor<A, B, true> { using type = A; };
+
+)cpp";
 	}
 
 	// combined external/internal transition
@@ -143,52 +177,20 @@ void cpp_output::gen_transition_base()
 	if (sc.using_parallel) {
 		out << tab << tab << "void state_exit_parallel(S*, D*, " << classname() << " &, id<internal>, S*) {} // internal transition, where dst is descendant of src" << endl;
 		out << tab << tab << "void state_exit_parallel(S* s, D *d, " << classname() << " &sc, ...) { s->exit_parallel(sc, s, d); } // external transition, or dst is not descendant of src" << endl;
-		out << tab << tab << "bool would_exit(state* n, id<internal>, S*) { return !!dynamic_cast<S*>(n) && typeid(S) != typeid(*n); }" << endl;
-		out << tab << tab << "bool would_exit(state* n, ...) { return !!dynamic_cast<typename lcca<S, D>::type*>(n) && typeid(typename lcca<S, D>::type) != typeid(*n); }" << endl;
+		out << tab << tab << "static bool would_exit(state* n, id<internal>, S*) { return n->in(S::id()) && n->state_id() != S::id(); }" << endl;
+		out << tab << tab << "static bool would_exit(state* n, ...) { using ancestor = typename common_ancestor<S, D>::type; return n->in(ancestor::id()) && n->state_id() != ancestor::id(); }" << endl;
+		out << tab << tab << "static bool exits(state* n) { return would_exit(n, id<T>(), static_cast<typename D::parent_t*>(nullptr)); }" << endl;
 	}
-	
+
 	out << tab << tab << "public:" << endl;
-	if (sc.using_parallel) out << tab << tab << ret << " operator ()(S *s, " << classname() << " &sc, state::eval_data &eval";
-	else out << tab << tab << ret << " operator ()(S *s, " << classname() << " &sc";
-	if (opt.debug == "clog" || opt.debug == "scxmleditor") out << ", const char* ename)" << endl;
-	else out << ")" << endl;
-	out << tab << tab << "{" << endl;
 	if (sc.using_parallel) {
-		out << tab << tab << tab << "if (eval.filtering) {" << endl;
-		out << tab << tab << tab << tab << state_t() << "::state_list r;" << endl;
-		out << tab << tab << tab << tab << "if(Actions::condition(sc.model)) {" << endl;
-		out << tab << tab << tab << tab << tab << "eval.enabled.push_back(typeid(*this));" << endl;
-		out << tab << tab << tab << tab << tab << "r.push_back(s);" << endl;
-
-		out << tab << tab << tab << tab << tab << "state::eval_data::eval_item t1;" << endl;
-		out << tab << tab << tab << tab << tab << "t1.s = sc.get_state<S>();" << endl;
-		out << tab << tab << tab << tab << tab << "t1.cur = s;" << endl;
-
-		out << tab << tab << tab << tab << tab << "size_t i_mask = 0;" << endl;
-		out << tab << tab << tab << tab << tab << "for(state::state_list::iterator i_cur = sc.model.cur_state.begin(); i_cur != sc.model.cur_state.end(); ++i_cur) if (*i_cur) {" << endl;
-		out << tab << tab << tab << tab << tab << tab << "t1.exit_mask[i_mask++] = would_exit(*i_cur, id<T>(), static_cast<typename D::parent_t*>(nullptr));" << endl;
-		out << tab << tab << tab << tab << tab << "}" << endl;
-		out << tab << tab << tab << tab << tab << "bool t1_preemted = false;" << endl;
-		out << tab << tab << tab << tab << tab << "for (state::eval_data::eval_list::iterator i_t2 = eval.filtered.begin(); i_t2 != eval.filtered.end();) {" << endl;
-		out << tab << tab << tab << tab << tab << tab << "bool erased = false;" << endl;
-		out << tab << tab << tab << tab << tab << tab << "if ((t1.exit_mask & i_t2->exit_mask).any()) {" << endl;
-		out << tab << tab << tab << tab << tab << tab << tab << "if (i_t2->s->is_descendant(t1.s)) i_t2 = eval.filtered.erase(i_t2), erased = true;" << endl;
-		out << tab << tab << tab << tab << tab << tab << tab << "else t1_preemted = true;" << endl;
-		out << tab << tab << tab << tab << tab << tab << "}" << endl;
-		out << tab << tab << tab << tab << tab << tab << "if (!erased) ++i_t2;" << endl;
-		out << tab << tab << tab << tab << tab << "}" << endl;
-		out << tab << tab << tab << tab << tab << "if (!t1_preemted) eval.filtered.push_back(t1);" << endl;
-
-		out << tab << tab << tab << tab << "}" << endl;
-		out << tab << tab << tab << tab << "return r;" << endl;
-		out << tab << tab << tab << "}" << endl;
-		out << endl;
-		out << tab << tab << tab << "bool enabled = false;" << endl;
-		out << tab << tab << tab << "for (state::eval_data::enabled_list::const_iterator i = eval.enabled.begin(); i != eval.enabled.end() && !enabled; ++i) enabled = (i->get() == typeid(*this));" << endl; 
-		out << tab << tab << tab << "if (!enabled) return " << empty << ';' << endl;
+		gen_parallel_transition("transition", "Actions", true);
 	}
 	else {
-		out << tab << tab << tab << "if(!Actions::condition(sc.model)) return " << empty << ';' << endl;
+		out << tab << tab << ret << " operator ()(S *s, " << classname() << " &sc";
+		if (named_trace) out << ", const char* ename";
+		out << ")" << endl << tab << tab << '{' << endl;
+		out << tab << tab << tab << "if(!Actions::condition(sc.model)) return 0;" << endl;
 	}
 	if(opt.debug == "clog") out << tab << tab << tab << "if (sc.model.debug) std::clog << \"" << classname() << ": transition [\" << ename << \"] \" << S::debug_name() << \" -> \" << D::debug_name() << std::endl;" << endl;
 	else if(opt.debug == "scxmlgui") out << tab << tab << tab << "if (sc.model.debug) std::clog << \"3 \" << S::debug_name() << \" -> \" << D::debug_name() << std::endl;" << endl;
@@ -199,16 +201,13 @@ void cpp_output::gen_transition_base()
 	out << tab << tab << tab << "state_exit(s, sc.model, id<T>(), static_cast<typename D::parent_t*>(nullptr));" << endl;
 	out << tab << tab << tab << "Actions::enter(sc.model);" << endl;
 	out << tab << tab << tab << "state_enter(d, sc.model, id<T>(), static_cast<typename D::parent_t*>(nullptr));" << endl;
-	if (sc.using_parallel) {
-		out << tab << tab << tab << state_t() << "::state_list r = d->template enter_parallel<S>(sc, d, s);" << endl;
-		out << tab << tab << tab << "r.push_back(d);" << endl;
-	}
+	if (sc.using_parallel) out << tab << tab << tab << "auto siblings = d->template enter_parallel<S>(sc, d, s);" << endl;
 
 	if(opt.debug == "scxmlgui") out << tab << tab << tab << "if (sc.model.debug) std::clog << \"2 \" << S::debug_name() << \" -> \" << D::debug_name() << std::endl;" << endl;
 	else if(opt.debug == "scxmleditor") out << tab << tab << tab << "if (sc.model.debug) std::clog << \"13@\" << sc.model._name << \'@\' << ename << \'@\' << std::endl;" << endl;
 
 	if (sc.using_parallel) {
-		out << tab << tab << tab << "return r;" << endl;
+		out << tab << tab << tab << "return sc.replace_active_state(slot, d, siblings);" << endl;
 	} else {
 		out << tab << tab << tab << "return d;" << endl;
 	}
@@ -221,66 +220,25 @@ void cpp_output::gen_transition_base()
 		out << tab << "// transition with no target" << endl;
 		out << tab << "template<event E, class S, class Actions> class transition<E, S, no_state, external, Actions> : public Actions" << endl;
 		out << tab << "{" << endl;
-		if (sc.using_parallel) {
-			out << tab << tab << "bool would_exit(state* n) { return !!dynamic_cast<S*>(n) && typeid(S) != typeid(*n); }" << endl;
-		}
 		out << tab << tab << "public:" << endl;
-		if (sc.using_parallel) out << tab << tab << ret << " operator ()(S *s, " << classname() << " &sc, state::eval_data &eval";
-		else out << tab << tab << ret << " operator ()(S *s, " << classname() << " &sc";
-		if (opt.debug == "clog" || opt.debug == "scxmleditor") out << ", const char* ename)" << endl;
-		else out << ")" << endl;
-		out << tab << tab << "{" << endl;
 		if (sc.using_parallel) {
-			out << tab << tab << tab << "if (eval.filtering) {" << endl;
-			out << tab << tab << tab << tab << state_t() << "::state_list r;" << endl;
-			out << tab << tab << tab << tab << "if (Actions::condition(sc.model)) {" << endl;
-			out << tab << tab << tab << tab << tab << "eval.enabled.push_back(typeid(*this));" << endl;
-			out << tab << tab << tab << tab << tab << "r.push_back(s);" << endl;
-
-			out << tab << tab << tab << tab << tab << "state::eval_data::eval_item t1;" << endl;
-			out << tab << tab << tab << tab << tab << "t1.s = sc.get_state<S>();" << endl;
-			out << tab << tab << tab << tab << tab << "t1.cur = s;" << endl;
-
-			out << tab << tab << tab << tab << tab << "size_t i_mask = 0;" << endl;
-			out << tab << tab << tab << tab << tab << "for(state::state_list::iterator i_cur = sc.model.cur_state.begin(); i_cur != sc.model.cur_state.end(); ++i_cur) if (*i_cur) {" << endl;
-			out << tab << tab << tab << tab << tab << tab << "t1.exit_mask[i_mask++] = would_exit(*i_cur);" << endl;
-			out << tab << tab << tab << tab << tab << "}" << endl;
-			out << tab << tab << tab << tab << tab << "bool t1_preemted = false;" << endl;
-			out << tab << tab << tab << tab << tab << "for (state::eval_data::eval_list::iterator i_t2 = eval.filtered.begin(); i_t2 != eval.filtered.end();) {" << endl;
-			out << tab << tab << tab << tab << tab << tab << "bool erased = false;" << endl;
-			out << tab << tab << tab << tab << tab << tab << "if ((t1.exit_mask & i_t2->exit_mask).any()) {" << endl;
-			out << tab << tab << tab << tab << tab << tab << tab << "if (i_t2->s->is_descendant(t1.s)) i_t2 = eval.filtered.erase(i_t2), erased = true;" << endl;
-			out << tab << tab << tab << tab << tab << tab << tab << "else t1_preemted = true;" << endl;
-			out << tab << tab << tab << tab << tab << tab << "}" << endl;
-			out << tab << tab << tab << tab << tab << tab << "if (!erased) ++i_t2;" << endl;
-			out << tab << tab << tab << tab << tab << "}" << endl;
-			out << tab << tab << tab << tab << tab << "if (!t1_preemted) eval.filtered.push_back(t1);" << endl;
-
-			out << tab << tab << tab << tab << "}" << endl;
-			out << tab << tab << tab << tab << "return r;" << endl;
-			out << tab << tab << tab << "}" << endl;
-			out << endl;
-			out << tab << tab << tab << "bool enabled = false;" << endl;
-			out << tab << tab << tab << "for (state::eval_data::enabled_list::const_iterator i = eval.enabled.begin(); i != eval.enabled.end() && !enabled; ++i) enabled = (i->get() == typeid(*this));" << endl; 
-			out << tab << tab << tab << "if (!enabled) return " << empty << ';' << endl;
+			gen_parallel_transition("transition", "Actions", false);
 		}
 		else {
-			out << tab << tab << tab << "if(!Actions::condition(sc.model)) return " << empty << ";" << endl;
+			out << tab << tab << ret << " operator ()(S *s, " << classname() << " &sc";
+			if (named_trace) out << ", const char* ename";
+			out << ")" << endl << tab << tab << '{' << endl;
+			out << tab << tab << tab << "if(!Actions::condition(sc.model)) return 0;" << endl;
 		}
 		if(opt.debug == "clog") out << tab << tab << tab << "if (sc.model.debug) std::clog << \"" << classname() << ": transition [\" << ename << \"] \" << S::debug_name() << std::endl;" << endl;
 		else if(opt.debug == "scxmlgui") out << tab << tab << tab << "if (sc.model.debug) std::clog << \"3 \" << S::debug_name() << \" -> \" << S::debug_name() << std::endl;" << endl;
                 else if(opt.debug == "scxmleditor") out << tab << tab << tab << "if (sc.model.debug) std::clog << \"12@\" << sc.model._name << \'@\' << ename << \'@\' << std::endl;" << endl;
 		out << tab << tab << tab << "Actions::enter(sc.model);" << endl;
-		if (sc.using_parallel) {
-			out << tab << tab << tab << state_t() << "::state_list r;" << endl;
-			out << tab << tab << tab << "r.push_back(s);" << endl;
-		}
-
 		if(opt.debug == "scxmlgui") out << tab << tab << tab << "if (sc.model.debug) std::clog << \"2 \" << S::debug_name() << \" -> \" << S::debug_name() << std::endl;" << endl;
                 else if(opt.debug == "scxmleditor") out << tab << tab << tab << "if (sc.model.debug) std::clog << \"13@\" << sc.model._name << \'@\' << ename << \'@\' << std::endl;" << endl;
 
 		if (sc.using_parallel) {
-			out << tab << tab << tab << "return r;" << endl;
+			out << tab << tab << tab << "return 0;" << endl;
 		} else {
 			out << tab << tab << tab << "return s;" << endl;
 		}
@@ -291,6 +249,9 @@ void cpp_output::gen_transition_base()
 
 	for (set<int>::const_iterator i = sc.parallel_target_sizes.begin(); i != sc.parallel_target_sizes.end(); ++i) {
 		const int sz = *i;
+		string targets;
+		for (int j = 0; j < sz; ++j) targets += ", D" + to_string(j);
+		const string actions = "transition_actions<E, S" + targets + '>';
 
 		out << tab << "template<event E, class S";
 		for(int i = 0; i < sz; ++i) out << ", class D" << i;
@@ -300,65 +261,23 @@ void cpp_output::gen_transition_base()
 		for(int i = 0; i < sz; ++i) out << ", class D" << i;
 		out << "> class transition" << sz << "<E, S";
 		for(int i = 0; i < sz; ++i) out << ", D" << i;
-		out << ", internal> : public transition_actions<E, S, D0, D1>" << endl;
+		out << ", internal> : public " << actions << endl;
 
 		out << tab << '{' << endl;
 		if (sc.using_parallel) {
-			out << tab << tab << "bool would_exit(state* n) { return !!dynamic_cast<S*>(n) && typeid(S) != typeid(*n); }" << endl;
+			out << tab << tab << "static bool exits(state* n) { return n->in(S::id()) && n->state_id() != S::id(); }" << endl;
 		}
 		out << tab << tab << "public:" << endl;
 
 		//todo: for now, all targets must have same parallel parent
-		if (sc.using_parallel) out << tab << tab << state_t() << "::state_list operator ()(S *s, " << classname() << "&sc, state::eval_data &eval";
-		else out << tab << tab << state_t() << "::state_list operator ()(S *s, " << classname() << "&sc";
-		if (opt.debug == "clog" || opt.debug == "scxmleditor") out << ", const char* ename)" << endl;
-		else out << ")" << endl;
-
-		out << tab << tab << '{' << endl;
-
 		if (sc.using_parallel) {
-			out << tab << tab << tab << "if (eval.filtering) {" << endl;
-			out << tab << tab << tab << tab << state_t() << "::state_list r;" << endl;
-			out << tab << tab << tab << tab << "if (transition_actions<E, S";
-			for (int i = 0; i < sz; ++i) out << ", D" << i;
-			out << ">::condition(sc.model)) {" << endl;
-			out << tab << tab << tab << tab << tab << "eval.enabled.push_back(typeid(*this));" << endl;
-			out << tab << tab << tab << tab << tab << "r.push_back(s);" << endl;
-
-			out << tab << tab << tab << tab << tab << "state::eval_data::eval_item t1;" << endl;
-			out << tab << tab << tab << tab << tab << "t1.s = sc.get_state<S>();" << endl;
-			out << tab << tab << tab << tab << tab << "t1.cur = s;" << endl;
-
-			out << tab << tab << tab << tab << tab << "size_t i_mask = 0;" << endl;
-			out << tab << tab << tab << tab << tab << "for(state::state_list::iterator i_cur = sc.model.cur_state.begin(); i_cur != sc.model.cur_state.end(); ++i_cur) if (*i_cur) {" << endl;
-			
-			//todo: for now, all targets must have same parallel parent
-			out << tab << tab << tab << tab << tab << tab << "t1.exit_mask[i_mask++] = would_exit(*i_cur);" << endl;
-
-			out << tab << tab << tab << tab << tab << "}" << endl;
-			out << tab << tab << tab << tab << tab << "bool t1_preemted = false;" << endl;
-			out << tab << tab << tab << tab << tab << "for (state::eval_data::eval_list::iterator i_t2 = eval.filtered.begin(); i_t2 != eval.filtered.end();) {" << endl;
-			out << tab << tab << tab << tab << tab << tab << "bool erased = false;" << endl;
-			out << tab << tab << tab << tab << tab << tab << "if ((t1.exit_mask & i_t2->exit_mask).any()) {" << endl;
-			out << tab << tab << tab << tab << tab << tab << tab << "if (i_t2->s->is_descendant(t1.s)) i_t2 = eval.filtered.erase(i_t2), erased = true;" << endl;
-			out << tab << tab << tab << tab << tab << tab << tab << "else t1_preemted = true;" << endl;
-			out << tab << tab << tab << tab << tab << tab << "}" << endl;
-			out << tab << tab << tab << tab << tab << tab << "if (!erased) ++i_t2;" << endl;
-			out << tab << tab << tab << tab << tab << "}" << endl;
-			out << tab << tab << tab << tab << tab << "if (!t1_preemted) eval.filtered.push_back(t1);" << endl;
-
-			out << tab << tab << tab << tab << "}" << endl;
-			out << tab << tab << tab << tab << "return r;" << endl;
-			out << tab << tab << tab << "}" << endl;
-			out << endl;
-			out << tab << tab << tab << "bool enabled = false;" << endl;
-			out << tab << tab << tab << "for (state::eval_data::enabled_list::const_iterator i = eval.enabled.begin(); i != eval.enabled.end() && !enabled; ++i) enabled = (i->get() == typeid(*this));" << endl; 
-			out << tab << tab << tab << "if (!enabled) return " << empty << ';' << endl;
+			gen_parallel_transition("transition" + to_string(sz), actions, true);
 		}
 		else {
-			out << tab << tab << tab << "if(!transition_actions<E, S";
-			for (int i = 0; i < sz; ++i) out << ", D" << i;
-			out << ">::condition(sc.model)) return " << empty << ";" << endl;
+			out << tab << tab << state_t() << "::state_list operator ()(S *s, " << classname() << "&sc";
+			if (named_trace) out << ", const char* ename";
+			out << ")" << endl << tab << tab << '{' << endl;
+			out << tab << tab << tab << "if(!" << actions << "::condition(sc.model)) return 0;" << endl;
 		}
 		
 		if (opt.debug == "clog") {
@@ -378,17 +297,15 @@ void cpp_output::gen_transition_base()
 		if(sc.using_compound) out << tab << tab << tab << "s->exit_to_src(sc.model, S::id());" << endl;
 		out << tab << tab << tab << "s->template exit<D0>(sc.model, static_cast<D0*>(nullptr));" << endl;
 
-		out << tab << tab << tab << "transition_actions<E, S";
-		for(int i = 0; i < sz; ++i) out << ", D" << i;
-		out << ">::enter(sc.model);" << endl;
+		out << tab << tab << tab << actions << "::enter(sc.model);" << endl;
 
 		out << tab << tab << tab << "d0->template enter<S>(sc.model, static_cast<S*>(nullptr));" << endl;
 		out << tab << tab << tab << state_t() << "::state_list r = d0->template enter_parallel<S>(sc, d0, s";
 		for(int i = 1; i < sz; ++i) out << ", d" << i;
 		out << ");" << endl;
 
-		out << tab << tab << tab << "r.push_back(d0);" << endl;
-		out << tab << tab << tab << "return r;" << endl;
+		if (sc.using_parallel) out << tab << tab << tab << "return sc.replace_active_state(slot, d0, r);" << endl;
+		else out << tab << tab << tab << "r.push_back(d0); return r;" << endl;
 
 		out << tab << tab << '}' << endl;
 		out << tab << "};" << endl;
@@ -411,18 +328,11 @@ void cpp_output::gen_state_actions_base()
 
 void cpp_output::gen_state_composite_base()
 {
-	string ret = state_t() + "*";
-	if (sc.using_parallel) ret = "state_list";
-	string retp = ret;
-	if (sc.using_parallel) retp = "state::" + ret;
-	string empty = "0";
-	if (sc.using_parallel) empty = "state::state_list()";
-
 	out << tab << "template<class C, class P> class " << state_composite_t() << " : public P, public state_actions<C>" << endl;
 	out << tab << "{" << endl;
 
-	if (sc.using_parallel) out << tab << tab << "virtual " << retp << " initial(" << classname() << "&, state::eval_data &eval) { return " << empty << "; }" << endl;
-	else out << tab << tab << "virtual " << retp << " initial(" << classname() << "&) { return " << empty << "; }" << endl;
+	if (sc.using_parallel) out << tab << tab << "bool initial(" << classname() << "&, state::eval_data &) override { return false; }" << endl;
+	else out << tab << tab << "virtual " << state_t() << "* initial(" << classname() << "&) { return 0; }" << endl;
 
 	// lca calculation
 	out << tab << tab << "public:" << endl;
@@ -456,11 +366,19 @@ void cpp_output::gen_state_composite_base()
                 if(opt.debug == "scxmleditor") out << " if (m.debug) std::clog << \"3@\" << m._name << \'@\' << C::debug_name() << \'@\' << std::endl;";
                 out << " }" << endl;
 	}
-	if(sc.using_parallel) {
-		out << tab << tab << "virtual bool is_descendant(state *s) { return !!dynamic_cast<C*>(s) && (typeid(*s) != typeid(C)); }" << std::endl;
-	}
         out << tab << tab << "static const void* id() { static const struct{} _id; return &_id; }" << endl;
+	if(sc.using_parallel) out << tab << tab << "const void* state_id() const override { return id(); }" << endl;
 	out << tab << tab << "bool in(const void *si) { return (si == id() || P::in(si)); }" << endl;
+	if (sc.using_parallel) {
+		out << R"cpp(		const void* shared_exit_ancestor(const state::state_list &active, const void *boundary) override
+		{
+			if (id() == boundary) return boundary;
+			for (auto other : active)
+				if (other && other != this && other->in(id())) return id();
+			return P::shared_exit_ancestor(active, boundary);
+		}
+)cpp";
+	}
 
 	out << tab << "};" << endl;
 	out << endl;
@@ -600,19 +518,22 @@ void cpp_output::gen_state_parallel_base()
 		out << endl;
 
 		// parallel exit
-		out << tab << tab << "bool parallel_parent(const std::type_info& pti) { return typeid(C) == pti; }" << endl;
 		for (int n = 0; n < children; ++n) {
 			out << tab << tab << "void exit_parallel(" << classname() << " &sc, C" << n << "*, C" << n << "*) {}" << endl;
 		}
-		out << tab << tab << "void exit_parallel(" << classname() << " &sc, state *s, state *d)" << endl;
+		out << tab << tab << "void exit_parallel(" << classname() << " &sc, state *s, state *d) override" << endl;
 		out << tab << tab << '{' << endl;
-		out << tab << tab << tab << "// parallel state exited from C or child" << endl;
-		out << tab << tab << tab << "for(" << classname() << "::" << state_t() << "::" << ret << "::iterator i = sc.model.cur_state.begin(); (i != sc.model.cur_state.end()) && *i; ++i) {" << endl;
-		out << tab << tab << tab << tab << "if(typeid(*this) == typeid(**i)) continue;" << endl;
-		out << tab << tab << tab << tab << "if(!(*i)->parallel_parent(typeid(C))) continue;" << endl;
-		out << tab << tab << tab << tab << "(*i)->exit_to_src(sc.model, C::id());" << endl;
-		out << tab << tab << tab << tab << "*i = 0;" << endl;
-		out << tab << tab << tab << '}' << endl;
+		out << R"cpp(			const void *boundary = C::id();
+			auto &active = sc.model.cur_state;
+			for (auto &other : active) {
+				if (!other || other == this || !other->in(boundary)) continue;
+				// Leave ancestors shared by nested leaves until the last of
+				// those leaves exits, just as we leave C to the main exit path.
+				const void *stop = other->shared_exit_ancestor(active, boundary);
+				other->exit_to_src(sc.model, stop);
+				other = nullptr;
+			}
+)cpp";
 		out << tab << tab << tab << "P::exit_parallel(sc, s, d);" << endl;
 		out << tab << tab << '}' << endl;
 
@@ -796,7 +717,7 @@ void cpp_output::gen_model_base()
 		out << tab << tab << state_t() << "::state_list cur_state;" << endl;
 		out << tab << tab << "template <class S> bool In()" << endl;
 		out << tab << tab << "{" << endl;
-		out << tab << tab << tab << "for (state::state_list::const_iterator i = cur_state.begin(); i != cur_state.end(); ++i) if ((*i)->in(S::id())) return true;" << endl;
+		out << tab << tab << tab << "for (auto active : cur_state) if (active && active->in(S::id())) return true;" << endl;
 		out << tab << tab << tab << "return false;" << endl;
 		out << tab << tab << "}" << endl;
 	}
@@ -867,20 +788,7 @@ void cpp_output::gen_state_base()
 		out << tab << tab << "{" << endl;
 		out << tab << tab << tab << "operator bool() { return !empty(); }" << endl;
 		out << tab << tab << "};" << endl;
- 		out << tab << tab << "struct eval_data" << std::endl;
- 		out << tab << tab << "{" << std::endl;
-		out << tab << tab << tab << "struct eval_item" << std::endl;
-		out << tab << tab << tab << "{" << std::endl;
- 		out << tab << tab << tab << tab << "state *s, *cur;" << std::endl;
-		// todo: figure out bitset size
- 		out << tab << tab << tab << tab << "std::bitset<32> exit_mask;" << std::endl;
-		out << tab << tab << tab << "};" << std::endl;
- 		out << tab << tab << tab << "typedef std::vector<eval_item> eval_list;" << std::endl;
- 		out << tab << tab << tab << "eval_list filtered;" << std::endl;
- 		out << tab << tab << tab << "typedef std::vector<std::reference_wrapper<const std::type_info> > enabled_list;" << std::endl;
- 		out << tab << tab << tab << "enabled_list enabled;" << std::endl;
- 		out << tab << tab << tab << "bool filtering;" << std::endl;
- 		out << tab << tab << "};" << std::endl;
+		gen_parallel_selection();
 	}
 
 	// events
@@ -901,11 +809,9 @@ void cpp_output::gen_state_base()
 	}
 
 	string ret = state_t() + "*";
-	if (sc.using_parallel) ret = "state_list";
-	string retp = ret;
-	if (sc.using_parallel) retp = "state::" + ret;
+	if (sc.using_parallel) ret = "bool";
 	string empty = "0";
-	if (sc.using_parallel) empty = "state_list()";
+	if (sc.using_parallel) empty = "false";
 
 	(void)use_base_event;
 	for (set<string>::const_iterator i_event = event_set.begin(); i_event != event_set.end(); ++i_event) {
@@ -947,14 +853,14 @@ void cpp_output::gen_state_base()
 	out << tab << tab << "template<class T> void exit(data_model&, ...) {}" << endl;
 	if(sc.using_compound) out << tab << tab << "virtual void exit_to_src(data_model&, const void*) {}" << endl;
 	if(sc.using_parallel) {
-		out << tab << tab << "template<class S> " << retp << " enter_parallel(" << classname() << "&, " << state_t() << "*, " << state_t() << "*) { return state_list(); }" << endl;
+		out << tab << tab << "template<class S> state_list enter_parallel(" << classname() << "&, " << state_t() << "*, " << state_t() << "*) { return state_list(); }" << endl;
 		out << tab << tab << "virtual void exit_parallel(" << classname() << "&, " << state_t() << "*, " << state_t() << "*) {}" << endl;
-		out << tab << tab << "virtual bool parallel_parent(const std::type_info&) { return false; }" << endl;
 		if (sc.using_final) {
 			out << tab << tab << "void parallel_enter_final(data_model &m) {}" << endl;
 			out << tab << tab << "void parallel_exit_final(data_model &m) {}" << endl;
 		}
-		out << tab << tab << "virtual bool is_descendant(state*) = 0;" << endl;
+		out << tab << tab << "virtual const void* state_id() const = 0;" << endl;
+		out << tab << tab << "virtual const void* shared_exit_ancestor(const state_list&, const void *boundary) { return boundary; }" << endl;
 	}
 	out << tab << tab << "virtual bool in(const void*) { return false; }" << endl;
 
@@ -964,8 +870,8 @@ void cpp_output::gen_state_base()
 	out << tab << "};" << endl;
 	out << endl;
 
-	if (sc.using_parallel) out << tab << "typedef " << retp << " (" << state_t() << "::*event)(" << classname() << "&, state::eval_data&);" << endl;
-	else out << tab << "typedef " << retp << " (" << state_t() << "::*event)(" << classname() << "&);" << endl;
+	if (sc.using_parallel) out << tab << "typedef bool (" << state_t() << "::*event)(" << classname() << "&, state::eval_data&);" << endl;
+	else out << tab << "typedef " << ret << " (" << state_t() << "::*event)(" << classname() << "&);" << endl;
 	out << endl;
 	if(opt.string_events) {
 		out << tab << "std::unordered_map<std::string, event> event_map;" << endl;
@@ -973,6 +879,95 @@ void cpp_output::gen_state_base()
       out << tab << "mutable std::mutex event_map_mutex;" << endl;
     }
 	}
+}
+
+void cpp_output::gen_parallel_selection()
+{
+	const bool named_trace = opt.debug == "clog" || opt.debug == "scxmleditor";
+	std::size_t transition_count = 1; // Root initial transition.
+	for (const auto &s : sc.sc().states) transition_count += transition_slots(*s);
+	const auto capacity = parallel_capacity(sc.sc().states);
+	out << "\t\tstruct eval_data {\n"
+	    << "\t\t\tusing exit_mask = std::bitset<" << capacity << ">;\n"
+	    << "\t\t\tusing execute_fn = std::size_t (*)(state*, " << classname()
+	    << "&, std::size_t, const char*);\n";
+	out << R"cpp(			struct candidate {
+				state *source;
+				state *receiver;
+				std::size_t slot;
+				execute_fn execute;
+				exit_mask exits;
+)cpp";
+	if (named_trace) out << "\t\t\t\tconst char *name;\n";
+	out << "\t\t\t};\n"
+	    << "\t\t\tstd::array<candidate, " << capacity << "> selected;\n"
+	    << "\t\t\tstd::bitset<" << transition_count << "> tested, enabled;\n";
+	out << R"cpp(			std::size_t size = 0;
+			std::size_t slot = 0;
+			exit_mask selected_exits;
+
+			void add(const candidate &next)
+			{
+				if ((next.exits & selected_exits).any()) {
+					// A conflicting descendant wins. Do not discard any previous
+					// candidates until we know this candidate itself survives.
+					for (std::size_t i = 0; i < size; ++i) {
+						const auto &previous = selected[i];
+						if ((previous.exits & next.exits).any() &&
+						    (next.source == previous.source || !next.source->in(previous.source->state_id()))) return;
+					}
+					std::size_t kept = 0;
+					selected_exits.reset();
+					for (std::size_t i = 0; i < size; ++i) {
+						if ((selected[i].exits & next.exits).any()) continue;
+						selected_exits |= selected[i].exits;
+						selected[kept++] = selected[i];
+					}
+					size = kept;
+				}
+				selected[size++] = next;
+				selected_exits |= next.exits;
+			}
+
+			template<bool (*exits)(state*)>
+			static exit_mask make_exit_mask(const state_list &active)
+			{
+				exit_mask mask;
+				for (std::size_t i = 0; i < active.size(); ++i)
+					if (active[i] && exits(active[i])) mask.set(i);
+				return mask;
+			}
+
+			template<class Trans, class S>
+			static std::size_t execute_transition(state *source, )cpp" << classname()
+	    << R"cpp( &sc, std::size_t slot, const char *name)
+			{
+				return Trans().execute(static_cast<S*>(source), sc, slot, name);
+			}
+
+			template<class Trans, class S, class Condition>
+			bool select(S *source, )cpp" << classname() << R"cpp( &sc, std::size_t id, Condition condition,
+			            exit_mask (*get_exits)(const state_list &), bool local)cpp";
+	if (named_trace) out << ", const char *name";
+	out << R"cpp()
+			{
+				// Several active leaves may inherit the very same transition.
+				// Reuse both the true and false results for this selection batch.
+				if (tested[id]) return enabled[id];
+				tested.set(id);
+				if (!condition()) return false;
+				enabled.set(id);
+				exit_mask exits;
+				// Local leaf transitions cannot exit another region's active state.
+				if (local) exits.set(slot);
+				else if (get_exits) exits = get_exits(sc.model.cur_state);
+				add({sc.get_state<S>(), source, slot, &execute_transition<Trans, S>, exits)cpp";
+	if (named_trace) out << ", name";
+	out << R"cpp(});
+				return true;
+			}
+		};
+)cpp";
 }
 
 scxml_parser::state_list cpp_output::children(const scxml_parser::state &state)
@@ -984,17 +979,13 @@ scxml_parser::state_list cpp_output::children(const scxml_parser::state &state)
 	return states;
 }
 
-void cpp_output::gen_state(const scxml_parser::state &state)
+void cpp_output::gen_state(const scxml_parser::state &state, std::size_t first_transition, bool has_children)
 {
 	const bool use_ancestor = sc.using_compound; // call parent if condition is false
 	const bool parallel_state = state.type && *state.type == "parallel";
 	const bool final_state = state.type && *state.type == "final";
 	string ret = state_t() + "*";
-	if (sc.using_parallel) ret = "state_list";
-	string retp = ret;
-	if (sc.using_parallel) retp = "state::" + ret;
-	string empty = "0";
-	if (sc.using_parallel) empty = "state_list()";
+	if (sc.using_parallel) ret = "bool";
 
 	string parent, prefix;
 	if(state.type && *state.type == "inter") prefix = "inter";
@@ -1036,7 +1027,7 @@ void cpp_output::gen_state(const scxml_parser::state &state)
 		out << "<&state::initial, " << state_classname;
 		for (int i = 0; i < sz; ++i) out << ", state_" << state.initial.target[i];
 		string tparams = "(this, sc";
-		if (sc.using_parallel) tparams = "(this, sc, eval";
+		if (sc.using_parallel) tparams = "(this, sc, eval, " + to_string(first_transition);
 		if (opt.debug == "clog" || opt.debug == "scxmleditor") tparams += ", __func__";
 		tparams += ")";
 		out << ", internal>()" << tparams << "; }" << endl;
@@ -1094,6 +1085,11 @@ void cpp_output::gen_state(const scxml_parser::state &state)
 			const bool last = t == mi->second.end() - 1;
 			const bool internal = !parallel_state && tr.type && *tr.type == "internal";
 			const bool has_target = !tr.target.empty();
+			const bool local = sc.using_parallel && has_target && !has_children && state.parent &&
+				(!state.parent->type || *state.parent->type != "parallel") &&
+				std::any_of(sc.sc().states.begin(), sc.sc().states.end(), [&](const boost::shared_ptr<scxml_parser::state> &dest) {
+					return dest->id == tr.target.front() && dest->parent == state.parent;
+				});
 
 			if(has_target) {
 				target_classname = "state_" + tr.target.front(); //todo handle multiple targets
@@ -1111,8 +1107,9 @@ void cpp_output::gen_state(const scxml_parser::state &state)
 			else out << tab << tab << indent << "|| ";
 			if (multiple) out << "(s = ";
 			string tparams = "(this, sc";
-			if (sc.using_parallel) tparams = "(this, sc, eval";
+			if (sc.using_parallel) tparams = "(this, sc, eval, " + to_string(first_transition + !state.initial.target.empty() + *t);
 			if (opt.debug == "clog" || opt.debug == "scxmleditor") tparams += ", __func__";
+			if (sc.using_parallel && local) tparams += ", true";
 			tparams += ")";
 			if (helpers[*t]) {
 				const string dst = has_target ? target_classname : "no_state";
@@ -1161,7 +1158,7 @@ void cpp_output::gen_sc()
 {
 	const scxml_parser::state_list &states = sc.sc().states;
 	string ret = state_t() + "*";
-	if (sc.using_parallel) ret = "state_list";
+	if (sc.using_parallel) ret = "bool";
 
 	out << "class " << classname() << endl;
 	out << "{" << endl;
@@ -1177,40 +1174,7 @@ void cpp_output::gen_sc()
 	gen_transition_base();
 
 	// dispatch
-	if(sc.using_parallel) {
-		out << tab << "private: bool dispatch_event(event e)" << endl;
-		out << tab << '{' << endl;
-
-		out << tab << tab << "bool cont = false;" << endl;
-		out << tab << tab << "state::eval_data eval;" << endl;
-		out << tab << tab << "eval.filtering = true;" << endl;
-		out << tab << tab << "for(state::state_list::iterator i_cur = model.cur_state.begin(); i_cur != model.cur_state.end(); ++i_cur) if(*i_cur) {" << endl;
-		out << tab << tab << tab << "((*i_cur)->*e)(*this, eval);" << endl;
-		out << tab << tab << "}" << endl;
-		out << tab << tab << "eval.filtering = false;" << endl;
-		out << endl;
-
-			
-		out << tab << tab << "state::state_list::iterator i_cur = model.cur_state.begin();" << endl;
-		out << tab << tab << "for (state::eval_data::eval_list::iterator i_filtered = eval.filtered.begin(); i_filtered != eval.filtered.end(); ++i_filtered) {" << endl;
-		out << tab << tab << tab << "while(i_cur != model.cur_state.end()) if(*i_cur) {" << endl;
-		out << tab << tab << tab << tab << "if(*i_cur == i_filtered->cur) {" << endl;
-		out << tab << tab << tab << tab << tab << "state::state_list r = ((*i_cur)->*e)(*this, eval);" << endl;
-		out << tab << tab << tab << tab << tab << "cont = true;" << endl;
-		out << tab << tab << tab << tab << tab << "std::vector<state*>::const_iterator i_new = r.begin();" << endl;
-		out << tab << tab << tab << tab << tab << "*i_cur = *i_new++;" << endl;
-		out << tab << tab << tab << tab << tab << "for(; i_new != r.end(); ++i_new) i_cur = model.cur_state.insert(++i_cur, *i_new);" << endl;
-		out << tab << tab << tab << tab << tab << "++i_cur;" << endl;
-		out << tab << tab << tab << tab << tab << "break;" << endl;
-		out << tab << tab << tab << tab << "}" << endl;
-		out << tab << tab << tab << tab << "++i_cur;" << endl;
-		out << tab << tab << tab << "}" << endl;
-		out << tab << tab << "}" << endl;
-		out << tab << tab << "model.cur_state.erase(std::remove(model.cur_state.begin(), model.cur_state.end(), nullptr), model.cur_state.end());" << endl;
-		out << tab << tab << "return cont;" << endl;
-
-		out << tab << '}' << endl;
-	}
+	if(sc.using_parallel) gen_parallel_dispatch();
 	else {
 		out << tab << "private: bool dispatch_event(event e)" << endl;
 		out << tab << '{' << endl;
@@ -1382,7 +1346,7 @@ void cpp_output::gen_sc()
 	out << "<&state::initial, scxml";
 	for(int i = 0; i < sz; ++i) out << ", state_" << sc.sc().initial.target[i];
 	string tparams = "(this, sc";
-	if (sc.using_parallel) tparams = "(this, sc, eval";
+	if (sc.using_parallel) tparams = "(this, sc, eval, 0";
 	if (opt.debug == "clog" || opt.debug == "scxmleditor") tparams += ", __func__";
 	tparams += ")";
 	out << ", internal>()" << tparams << "; }" << endl;
@@ -1390,8 +1354,12 @@ void cpp_output::gen_sc()
 	out << endl;
 	
 	// states
-	for (scxml_parser::state_list::const_iterator s = states.begin(); s != states.end(); ++s) {
-		gen_state(*s->get());
+	std::set<const scxml_parser::state *> parents;
+	if (sc.using_parallel) for (const auto &s : states) if (s->parent) parents.insert(s->parent.get());
+	std::size_t transition_id = 1;
+	for (const auto &s : states) {
+		gen_state(*s, transition_id, parents.count(s.get()) != 0);
+		transition_id += transition_slots(*s);
 	}
 
 	// get_state
@@ -1403,6 +1371,51 @@ void cpp_output::gen_sc()
 
 	out << "};" << endl;
 	out << endl;
+}
+
+void cpp_output::gen_parallel_dispatch()
+{
+	out << R"cpp(	private:
+	std::size_t replace_active_state(std::size_t slot, state *target, const state::state_list &siblings)
+	{
+		auto &active = model.cur_state;
+		if (siblings.empty()) {
+			active[slot] = target;
+			return 0;
+		}
+		active.insert(active.begin() + slot, siblings.begin(), siblings.end());
+		active[slot + siblings.size()] = target;
+		return siblings.size();
+	}
+
+	bool dispatch_event(event e)
+	{
+		state::eval_data eval;
+		auto &active = model.cur_state;
+		for (std::size_t i = 0; i < active.size(); ++i) {
+			if (!active[i]) continue;
+			eval.slot = i;
+			(active[i]->*e)(*this, eval);
+		}
+		if (eval.size == 0) return false;
+
+		// Selection is complete. Execute the recorded transition, not the
+		// event handler again. Earlier transitions may have inserted siblings.
+		std::size_t inserted = 0;
+		for (std::size_t i = 0; i < eval.size; ++i) {
+			const auto &selected = eval.selected[i];
+			const auto slot = selected.slot + inserted;
+			// A targetless action can still run after its leaf was exited by
+			// another candidate, so retain the original receiver for every slot.
+			inserted += selected.execute(selected.receiver, *this, slot, )cpp";
+	if (opt.debug == "clog" || opt.debug == "scxmleditor") out << "selected.name";
+	else out << "nullptr";
+	out << R"cpp();
+		}
+		active.erase(std::remove(active.begin(), active.end(), nullptr), active.end());
+		return true;
+	}
+)cpp";
 }
 
 void cpp_output::gen_action_part_log(scxml_parser::action &a)
@@ -1675,10 +1688,10 @@ void cpp_output::gen()
 	out << endl;
 
 	if(sc.using_parallel) {
-                out << "#include <typeinfo>" << endl;
-		out << "#include <functional>" << endl;
+		out << "#include <array>" << endl;
 		out << "#include <bitset>" << endl;
 		out << "#include <algorithm>" << endl;
+		out << "#include <type_traits>" << endl;
 	}
 	if(!opt.bare_metal) {
 		out << "#include <deque>" << endl;
