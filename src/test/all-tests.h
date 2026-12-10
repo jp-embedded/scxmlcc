@@ -164,6 +164,48 @@ TEST(event_list, event_c)
 	EXPECT_TRUE(sc.model.In<sc_event_list::state_pass>());
 }
 
+TEST(event_list, inline_condition_and_action_for_each_event)
+{
+	for (auto event : {&sc_event_list::state::event_start, &sc_event_list::state::event_resume}) {
+		sc_event_list sc;
+		sc.init();
+		sc.dispatch(event);
+		EXPECT_TRUE(sc.model.In<sc_event_list::state_init>());
+		EXPECT_EQ(0, sc.model.count);
+
+		sc.model.choice = 1;
+		sc.dispatch(event);
+		EXPECT_TRUE(sc.model.In<sc_event_list::state_pass>());
+		EXPECT_EQ(1, sc.model.count);
+	}
+}
+
+TEST(event_list, distinct_inline_transitions_with_same_event_and_target)
+{
+	for (int choice : {1, 2}) {
+		sc_event_list sc;
+		sc.model.choice = choice;
+		sc.init();
+		sc.dispatch(&sc_event_list::state::event_choose);
+		EXPECT_TRUE(sc.model.In<sc_event_list::state_pass>());
+		EXPECT_EQ(choice, sc.model.count);
+	}
+}
+
+TEST(event_list, targetless_action_with_repeated_event_descriptor)
+{
+	sc_event_list sc;
+	sc.init();
+	sc.dispatch(&sc_event_list::state::event_a);
+	sc.dispatch(&sc_event_list::state::event_tock);
+	EXPECT_EQ(1, sc.model.attempts);
+	EXPECT_EQ(0, sc.model.count);
+	sc.dispatch(&sc_event_list::state::event_tick);
+	EXPECT_EQ(2, sc.model.attempts);
+	EXPECT_EQ(1, sc.model.count);
+	EXPECT_TRUE(sc.model.In<sc_event_list::state_pass>());
+}
+
 // test transitions through state a -> b -> c
 TEST(event_tokens, 0)
 {

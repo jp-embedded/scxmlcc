@@ -84,7 +84,7 @@ void cpp_output::gen_transition_base()
 
 	// combined external/internal transition
 	out << tab << "// external/internal transition" << endl;
-	out << tab << "template<event E, class S, class D = no_state, transition_type T = external> class transition : public transition_actions<E, S, D>" << endl;
+	out << tab << "template<event E, class S, class D = no_state, transition_type T = external, class Actions = transition_actions<E, S, D>> class transition : public Actions" << endl;
 	out << tab << "{" << endl;
 	out << tab << tab << "template<transition_type I> struct id { };" << endl;
 	// when exit/enter is called here without parameter, it forces the action to always exit/enter at least current state
@@ -122,7 +122,7 @@ void cpp_output::gen_transition_base()
 	if (sc.using_parallel) {
 		out << tab << tab << tab << "if (eval.filtering) {" << endl;
 		out << tab << tab << tab << tab << state_t() << "::state_list r;" << endl;
-		out << tab << tab << tab << tab << "if(transition_actions<E, S, D>::condition(sc.model)) {" << endl;
+		out << tab << tab << tab << tab << "if(Actions::condition(sc.model)) {" << endl;
 		out << tab << tab << tab << tab << tab << "eval.enabled.push_back(typeid(*this));" << endl;
 		out << tab << tab << tab << tab << tab << "r.push_back(s);" << endl;
 
@@ -154,7 +154,7 @@ void cpp_output::gen_transition_base()
 		out << tab << tab << tab << "if (!enabled) return " << empty << ';' << endl;
 	}
 	else {
-		out << tab << tab << tab << "if(!transition_actions<E, S, D>::condition(sc.model)) return " << empty << ';' << endl;
+		out << tab << tab << tab << "if(!Actions::condition(sc.model)) return " << empty << ';' << endl;
 	}
 	if(opt.debug == "clog") out << tab << tab << tab << "if (sc.model.debug) std::clog << \"" << classname() << ": transition [\" << ename << \"] \" << S::debug_name() << \" -> \" << D::debug_name() << std::endl;" << endl;
 	else if(opt.debug == "scxmlgui") out << tab << tab << tab << "if (sc.model.debug) std::clog << \"3 \" << S::debug_name() << \" -> \" << D::debug_name() << std::endl;" << endl;
@@ -163,7 +163,7 @@ void cpp_output::gen_transition_base()
 	if (sc.using_parallel) out << tab << tab << tab << "state_exit_parallel(s, d, sc, id<T>(), static_cast<typename D::parent_t*>(nullptr));" << endl;
 	if (sc.using_compound) out << tab << tab << tab << "s->exit_to_src(sc.model, S::id());" << endl;
 	out << tab << tab << tab << "state_exit(s, sc.model, id<T>(), static_cast<typename D::parent_t*>(nullptr));" << endl;
-	out << tab << tab << tab << "transition_actions<E, S, D>::enter(sc.model);" << endl;
+	out << tab << tab << tab << "Actions::enter(sc.model);" << endl;
 	out << tab << tab << tab << "state_enter(d, sc.model, id<T>(), static_cast<typename D::parent_t*>(nullptr));" << endl;
 	if (sc.using_parallel) {
 		out << tab << tab << tab << state_t() << "::state_list r = d->template enter_parallel<S>(sc, d, s);" << endl;
@@ -185,7 +185,7 @@ void cpp_output::gen_transition_base()
 	// transition without target
 	if (sc.using_transition_no_target) {
 		out << tab << "// transition with no target" << endl;
-		out << tab << "template<event E, class S> class transition<E, S, no_state> : public transition_actions<E, S, no_state>" << endl;
+		out << tab << "template<event E, class S, class Actions> class transition<E, S, no_state, external, Actions> : public Actions" << endl;
 		out << tab << "{" << endl;
 		if (sc.using_parallel) {
 			out << tab << tab << "bool would_exit(state* n) { return !!dynamic_cast<S*>(n) && typeid(S) != typeid(*n); }" << endl;
@@ -199,7 +199,7 @@ void cpp_output::gen_transition_base()
 		if (sc.using_parallel) {
 			out << tab << tab << tab << "if (eval.filtering) {" << endl;
 			out << tab << tab << tab << tab << state_t() << "::state_list r;" << endl;
-			out << tab << tab << tab << tab << "if (transition_actions<E, S, no_state>::condition(sc.model)) {" << endl;
+			out << tab << tab << tab << tab << "if (Actions::condition(sc.model)) {" << endl;
 			out << tab << tab << tab << tab << tab << "eval.enabled.push_back(typeid(*this));" << endl;
 			out << tab << tab << tab << tab << tab << "r.push_back(s);" << endl;
 
@@ -231,12 +231,12 @@ void cpp_output::gen_transition_base()
 			out << tab << tab << tab << "if (!enabled) return " << empty << ';' << endl;
 		}
 		else {
-			out << tab << tab << tab << "if(!transition_actions<E, S, no_state>::condition(sc.model)) return " << empty << ";" << endl;
+			out << tab << tab << tab << "if(!Actions::condition(sc.model)) return " << empty << ";" << endl;
 		}
 		if(opt.debug == "clog") out << tab << tab << tab << "if (sc.model.debug) std::clog << \"" << classname() << ": transition [\" << ename << \"] \" << S::debug_name() << std::endl;" << endl;
 		else if(opt.debug == "scxmlgui") out << tab << tab << tab << "if (sc.model.debug) std::clog << \"3 \" << S::debug_name() << \" -> \" << S::debug_name() << std::endl;" << endl;
                 else if(opt.debug == "scxmleditor") out << tab << tab << tab << "if (sc.model.debug) std::clog << \"12@\" << sc.model._name << \'@\' << ename << \'@\' << std::endl;" << endl;
-		out << tab << tab << tab << "transition_actions<E, S, no_state>::enter(sc.model);" << endl;
+		out << tab << tab << tab << "Actions::enter(sc.model);" << endl;
 		if (sc.using_parallel) {
 			out << tab << tab << tab << state_t() << "::state_list r;" << endl;
 			out << tab << tab << tab << "r.push_back(s);" << endl;
@@ -1024,31 +1024,44 @@ void cpp_output::gen_state(const scxml_parser::state &state)
 
 	//events
 
-	// build a map with event as key with vector of transitions with this event
-	std::map<std::string, scxml_parser::transition_list> event_map;
-	for (scxml_parser::transition_list::const_iterator itrans = state.transitions.begin(); itrans != state.transitions.end(); ++itrans) {
-		if (itrans->get()->event.size() == 0) {
-			event_map["unconditional"].push_back(*itrans);
+	// Each descriptor selects the same transition content, keyed by its position in this state.
+	std::map<std::string, std::vector<std::size_t>> event_map;
+	for (std::size_t i = 0; i < state.transitions.size(); ++i) {
+		const auto &tr = *state.transitions[i];
+		if (tr.condition || !tr.actions.empty()) {
+			out << tab << tab << "template<" << classname() << "::event E, class S, class D> struct transition_content_" << i
+			    << " : transition_actions<E, S, D> {" << endl;
+			if (tr.condition) out << tab << tab << tab << "bool condition(data_model &m);" << endl;
+			if (!tr.actions.empty()) out << tab << tab << tab << "void enter(data_model &m);" << endl;
+			out << tab << tab << "};" << endl;
 		}
-		else for (scxml_parser::slist::const_iterator ievent = itrans->get()->event.begin(); ievent != itrans->get()->event.end(); ++ievent) {
-			event_map[event_name(*ievent)].push_back(*itrans);
+		if (tr.event.empty()) {
+			event_map["unconditional"].push_back(i);
+		}
+		else {
+			std::set<std::string> seen;
+			for (const auto &descriptor : tr.event) {
+				const auto event = event_name(descriptor);
+				if (seen.insert(event).second) event_map[event].push_back(i);
+			}
 		}
 	}
 	
-	for (std::map<std::string, scxml_parser::transition_list>::const_iterator mi = event_map.begin(); mi != event_map.end(); ++mi) {
+	for (auto mi = event_map.begin(); mi != event_map.end(); ++mi) {
 
 		string indent;
-		for (scxml_parser::transition_list::const_iterator t = mi->second.begin(); t != mi->second.end(); ++t) {
+		for (auto t = mi->second.begin(); t != mi->second.end(); ++t) {
+			const auto &tr = *state.transitions[*t];
 			string target_classname = state_classname;
 			const string event = mi->first;
 			const bool first = t == mi->second.begin();
 			const bool multiple = mi->second.size() > 1 || use_ancestor;
 			const bool last = t == mi->second.end() - 1;
-			const bool internal = !parallel_state && t->get()->type && *t->get()->type == "internal";
-			const bool has_target = !t->get()->target.empty();
+			const bool internal = !parallel_state && tr.type && *tr.type == "internal";
+			const bool has_target = !tr.target.empty();
 
 			if(has_target) {
-				target_classname = "state_" + t->get()->target.front(); //todo handle multiple targets
+				target_classname = "state_" + tr.target.front(); //todo handle multiple targets
 			}
 
 			if (first) {
@@ -1066,7 +1079,14 @@ void cpp_output::gen_state(const scxml_parser::state &state)
 			if (sc.using_parallel) tparams = "(this, sc, eval";
 			if (opt.debug == "clog" || opt.debug == "scxmleditor") tparams += ", __func__";
 			tparams += ")";
-			if (has_target) {
+			if (tr.condition || !tr.actions.empty()) {
+				const string dst = has_target ? target_classname : "no_state";
+				out << "transition<&state::" << event << ", " << state_classname << ", " << dst
+				    << (has_target && internal ? ", internal" : ", external")
+				    << ", transition_content_" << *t << "<&state::" << event << ", "
+				    << state_classname << ", " << dst << ">>()" << tparams;
+			}
+			else if (has_target) {
 				// normal transition
 				string type_str;
 				if (internal) type_str = ", internal";
@@ -1485,39 +1505,29 @@ void cpp_output::gen_actions()
 			out << endl;
 		}
 
-		// transition actions
-		// todo support multiple events. create an action for each event which calls a common action? - this would work only for the last transition if multiple transitions because of the call priority.
-		for (scxml_parser::transition_list::const_iterator itrans = s->get()->transitions.begin(); itrans != s->get()->transitions.end(); ++itrans) {
-			if(itrans->get()->actions.size()) {
-				string event = "unconditional";
-				if(itrans->get()->event.size()) event = event_name(itrans->get()->event.front());
-
-				out << "template<> inline void " << classname() << "::transition_actions<&" << classname() << "::state::" << event << ", " << classname() << "::state_" << s->get()->id;
-				for(scxml_parser::slist::const_iterator iaction = itrans->get()->target.begin(); iaction != itrans->get()->target.end(); ++iaction) {
-					out << ", " << classname() << "::state_" << *iaction;
-				}
-				out << ">::enter(" << classname() << "::data_model &m)" << endl;
+		// Keep inline content separate from the event/source/target key used by custom C++ callbacks.
+		const auto &transitions = s->get()->transitions;
+		for (std::size_t i = 0; i < transitions.size(); ++i) {
+			const auto &tr = *transitions[i];
+			if (tr.actions.empty() && !tr.condition) continue;
+			const string declaration = "template<" + classname() + "::event E, class S, class D> inline ";
+			const string scope = classname() + "::state_" + s->get()->id + "::transition_content_" + to_string(i) + "<E, S, D>::";
+			if (!tr.actions.empty()) {
+				out << declaration << "void " << scope << "enter(" << classname() << "::data_model &m)" << endl;
 				out << '{' << endl;
 				gen_with_begin(false);
-				for (scxml_parser::plist<scxml_parser::action>::const_iterator i = itrans->get()->actions.begin(); i != itrans->get()->actions.end(); ++i) {
-					gen_action_part(*i->get());
+				for (const auto &action : tr.actions) {
+					gen_action_part(*action);
 				}
 				gen_with_end(false);
 				out << '}' << endl;
 				out << endl;
 			}
-			if (itrans->get()->condition) {
-				string event = "unconditional";
-				if(itrans->get()->event.size()) event = event_name(itrans->get()->event.front());
-
-				out << "template<> inline bool " << classname() << "::transition_actions<&" << classname() << "::state::" << event << ", " << classname() << "::state_" << s->get()->id;
-				for(scxml_parser::slist::const_iterator iaction = itrans->get()->target.begin(); iaction != itrans->get()->target.end(); ++iaction) {
-					out << ", " << classname() << "::state_" << *iaction;
-				}
-				out << ">::condition(" << classname() << "::data_model &m)" << endl;
+			if (tr.condition) {
+				out << declaration << "bool " << scope << "condition(" << classname() << "::data_model &m)" << endl;
 				out << '{' << endl;
 				gen_with_begin(true);
-				gen_condition_part(*itrans->get()->condition);
+				gen_condition_part(*tr.condition);
 				gen_with_end(true);
 				out << '}' << endl;
 				out << endl;
@@ -1678,4 +1688,3 @@ void cpp_output::gen()
 	out << "#endif" << endl;
 
 }
-

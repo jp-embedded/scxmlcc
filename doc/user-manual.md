@@ -127,7 +127,7 @@ If multiple transitions may be triggered by an event, one of these transitions a
 #### Attributes
 
 ##### `event`
-A space-separated list of event descriptors. For example, `event="start resume"` allows either event to trigger the transition. Omit `event` for an eventless transition. If a transition has an inline `cond` or executable content, use one transition per descriptor and repeat the condition and actions. Otherwise, scxmlcc applies them only to the first descriptor ([issue #120](https://github.com/jp-embedded/scxmlcc/issues/120)).
+A space-separated list of event descriptors. For example, `event="start resume"` allows either event to trigger the same transition, with the same inline `cond` and executable content. Omit `event` for an eventless transition.
 
 Dots separate tokens in an event name. A descriptor such as `door` can match `door.open`, but not `doorbell`. A trailing `.*` is removed, so `door.*` behaves like `door`, including matching `door` itself. This is not general glob matching.
 
