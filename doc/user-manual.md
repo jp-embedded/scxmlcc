@@ -26,7 +26,7 @@ This attribute is required and must be `"http://www.w3.org/2005/07/scxml"`.
 This attribute is required and must be `"1.0"`
 
 ##### `datamodel`
-The datamodel that this scxml document requires. The current supported datamodels are `"null"` and `"cplusplus"`. For further description of the datamodels, see section [Data Models](user-manual.md#data-models).
+Use `datamodel="cplusplus"` to indicate that the document contains C++ expressions or statements. Use `"null"` or omit the attribute for a chart that does not need inline data or C++ code. scxmlcc does not use this attribute to select a language or enforce data-model restrictions. See [Data Models](#data-models).
 
 ##### `binding`
 This attribute is currently ignored. Only `"early"` binding is currently supported, which means all data model objects are constructed when the state machine is constructed.
@@ -37,6 +37,7 @@ This attribute is currently ignored. Only `"early"` binding is currently support
 - [`<parallel>`](user-manual.md#parallel-state-parallel)
 - [`<final>`](user-manual.md#final-state-final)
 - [`<datamodel>`](user-manual.md#data-model-datamodel)
+- [`<script>`](#script-script)
 
 #### Example
 ```
@@ -102,7 +103,6 @@ An identifier for the state. This attribute is required.
 - [`<transition>`](user-manual.md#transition-transition)
 - [`<state>`](user-manual.md#state-state)
 - [`<parallel>`](user-manual.md#parallel-state-parallel)
-- [`<datamodel>`](user-manual.md#data-model-datamodel)
 
 #### Example
 ```
@@ -127,12 +127,15 @@ If multiple transitions may be triggered by an event, one of these transitions a
 #### Attributes
 
 ##### `event`
-A space seperated list of events that trigger this transition.
+A space-separated list of event descriptors. For example, `event="start resume"` allows either event to trigger the transition. Omit `event` for an eventless transition. If a transition has an inline `cond` or executable content, use one transition per descriptor and repeat the condition and actions. Otherwise, scxmlcc applies them only to the first descriptor ([issue #120](https://github.com/jp-embedded/scxmlcc/issues/120)).
 
-todo: event tokens
+Dots separate tokens in an event name. A descriptor such as `door` can match `door.open`, but not `doorbell`. A trailing `.*` is removed, so `door.*` behaves like `door`, including matching `door` itself. This is not general glob matching.
+
+- **C++ event dispatch:** Pass a generated member pointer, for example `machine.dispatch(&sc_alarm::state::event_door_open)` if the chart defines that event. Generated handlers can fall back to shorter dotted prefixes. A standalone `*` transition can catch a generated event that falls through to the wildcard handler.
+- **String dispatch (`--stringevents`):** `machine.dispatch("door.open")` looks up the exact name first, then removes trailing dot-separated tokens until it finds a generated handler. If no prefix is known, it checks eventless transitions instead of dispatching to `*`.
 
 ##### `cond`
-An execute condition. The transition is only executed if the condition evaluates to true. The format of the condition depends on the data model specified in [`<scxml>`](user-manual.md#state-machine-scxml)
+A C++ expression that must evaluate to true for the transition to be taken. See [The `cplusplus` datamodel](#the-cplusplus-datamodel) for examples.
 
 
 ##### `target`
@@ -180,6 +183,8 @@ Custom transition conditions can be made the same way by specializing this templ
 template<> bool sc::transition_actions<E, S, D>::condition(sc::data_model &m) { ... }
 ```
 Where `E` is the event, `S` is the source state, `D` is the destination state. `D` is omitted if the transition has no target.
+
+For an eventless transition, use `&sc::state::unconditional` as `E`. Despite its name, this member identifies the absence of an event; the condition is still evaluated.
 
 For example:
 ```
@@ -333,52 +338,140 @@ Allows the state machine to generate a logging message. In the generated code th
 An optional label. If specified, the log message is prefixed with `[L]`, where L is the label.
 
 ##### expr
-The message to log.
+The literal message to log, not a C++ expression. Use a [`<script>`](#script-script) to log computed values.
 
 #### Valid Children
 None.
 
 #### Example
-```
-<log expr="'leaving s1'"/>
+```xml
+<log expr="leaving s1"/>
 ```
 
 ### Script (`<script>`)
-todo
+Put C++ statements in the body of `<script>` inside `<onentry>`, `<onexit>`, or `<transition>`. The statements run when the enclosing action runs and can refer to [data members](#data-data) by name. Use XML escapes for characters such as `<` and `&`, or put the code inside a CDATA section.
+
+```xml
+<onentry>
+  <script><![CDATA[
+    if (count < 10) {
+      ++count;
+    }
+  ]]></script>
+</onentry>
+```
+
+A `<script>` directly under `<scxml>` is emitted near the top of the generated header, before the state machine class and before any namespace specified with `--namespace`. Use it for includes and declarations, not for actions that should run when the machine starts. For example, `<script>#include &lt;string&gt;</script>` makes `std::string` available to the generated code. Loading external scripts with `src` is not supported.
 
 ### Assign (`<assign>`)
-todo
+Assign a C++ expression (`expr`) to a writable C++ location (`location`). Both attributes are needed to generate a valid assignment, and the element does not take child content.
+
+```xml
+<assign location="count" expr="count + 1"/>
+```
+
+This generates `count = count + 1;` in the enclosing action.
 
 ## Data Model and Data Manipulation
-todo
+Each generated machine instance has a `data_model` object, available as `machine.model`. Declare fields in SCXML with `<datamodel>`, change them with `<assign>` or `<script>`, and test them in transition conditions. If you keep your application data in C++ instead, pass a `user_model` to the machine constructor.
 
 ### Data Model (`<datamodel>`)
-todo
+Groups declarations for the generated `data_model`. Prefer a single `<datamodel>` directly under `<scxml>`, before the state definitions. Declarations inside `<state>` are also added to the same machine-wide model; they are not local to the state. Members are initialized when the machine is constructed, not when a state is entered or re-entered.
 
 #### Attributes
-todo
+None.
 
 #### Valid Children
-todo
+- [`<data>`](#data-data)
 
 #### Example
-todo
+```xml
+<scxml xmlns="http://www.w3.org/2005/07/scxml" version="1.0"
+       name="counter" datamodel="cplusplus" initial="ready">
+  <datamodel>
+    <data id="count" expr="0"/>
+    <data id="bool enabled" expr="true"/>
+  </datamodel>
+  <state id="ready">
+    <transition event="tick" cond="enabled &amp;&amp; count &lt; 10">
+      <assign location="count" expr="count + 1"/>
+    </transition>
+  </state>
+</scxml>
+```
+
+### Data (`<data>`)
+
+Declares one C++ member. It does not take child content.
+
+- `id` is required. A plain name such as `count` declares an `int`. To specify another type, use `id="TYPE NAME"`, for example `id="bool enabled"`. scxmlcc splits this value at the first space, so use a type alias if the type spelling needs spaces. For a custom type, put its header include in a top-level [`<script>`](#script-script), so the type is defined before the generated class.
+- `expr` is an optional C++ initializer passed to the member's constructor. Provide it for scalar fields such as `int` and `bool` that you intend to read before assigning a value; the generator does not initialize them automatically. Loading initial values from `src` or from element content is not supported.
 
 ## Data Models
 ### The `null` datamodel
-todo
+Use this convention for a chart that describes states and transitions without declaring SCXML data or embedding C++ expressions. You can still attach custom C++ actions and conditions. To share application data with those callbacks, define the generated class's nested `user_model` type, pass a pointer to an instance at construction, and access it as `m.user` in the callbacks. Keep the pointed-to object alive for as long as the machine uses it. See the [Timer Switch example](getting-started.md#timer-switch).
 
 ### The `cplusplus` datamodel
-todo
+Use this convention for a chart that embeds C++. Conditions, assignments, and scripts are compiled as part of the generated header, not interpreted at runtime. Refer to `<data>` members by name, as in `cond="enabled"`. To test whether a state is active, use a condition such as `cond="In('closed')"`, as in the [parallel microwave example](../src/examples/microwave-02-cplusplus.scxml). In C++, use `machine.model.In<Machine::state_closed>()` (where `Machine` is the generated class); `get_state<T>()` returns the object for a particular state, not the current active state.
 
 ## Invoking scxmlcc
-todo
+```sh
+scxmlcc [options] input.scxml
+scxmlcc -i input.scxml -o output.h
+```
+
+The compiler takes one SCXML file and generates a C++ header. Without `-o`, it replaces the input filename's extension with `.h` and writes the result beside the input. For example, `scxmlcc hello_world.scxml` creates `hello_world.h`. Include the generated header in your application, construct the state machine, and call `init()` to enter its initial state. The default generated code targets C++17.
+
+| Option | Effect |
+| --- | --- |
+| `-i`, `--input FILE` | Specify the input instead of supplying it positionally. |
+| `-o`, `--output FILE` | Choose the output header path. |
+| `-n`, `--namespace NAME` | Put the generated state machine in a C++ namespace. |
+| `-s`, `--stringevents` | Enable `dispatch(name)` with an optional event payload. |
+| `-t`, `--threadsafe` | Generate synchronized event-queue helpers and a dispatch loop. This does not make application data or callbacks thread-safe. |
+| `-b`, `--baremetal` | Generate code without event queues for simple flat machines. Hierarchical, parallel, and final states are not supported in this mode. This option is incompatible with `--debug`, `--threadsafe`, and `--stringevents`; `<raise>` is ignored. |
+| `--cpp14` | Target C++14 instead of C++17. Generated code uses Boost headers for features such as string event payloads. |
+| `-d`, `--debug MODE` | Emit tracing code for `clog`, `scxmlgui`, or `scxmleditor`. See [Debugging](#debugging). |
+| `-u`, `--ignore-unknown REGEX` | Suppress warnings for unknown XML element names that fully match the regular expression. It does not implement those elements. |
+| `-h`, `--help` | Print usage and options. |
+| `-v`, `--version` | Print version and copyright information. |
+
+### Passing event data
+
+With `--stringevents`, pass an optional payload as the second argument, for example `machine.dispatch("set_count", 3)`. Inline actions can read the original event name as `_event.name` and the payload as `_event.data`:
+
+```xml
+<transition event="set_count">
+  <assign location="count" expr="std::any_cast&lt;int&gt;(_event.data)"/>
+</transition>
+```
+
+This example expects an `int`; use `boost::any_cast` instead with `--cpp14`. Dispatch by C++ event member pointer does not accept a payload.
 
 ## Including scxmlcc in your makefile
-todo
+Make the generated header a prerequisite of the source file's object target so it exists before compilation and changes to the SCXML trigger recompilation. This GNU Make example builds [`hello_world.cpp`](../src/examples/hello_world.cpp) and [`hello_world.scxml`](../src/examples/hello_world.scxml) from the same directory. Recipe lines start with a tab.
+
+```makefile
+SCXMLCC ?= scxmlcc
+SCXMLCC_FLAGS ?=
+CXXFLAGS += -std=c++17
+
+hello_world: hello_world.o
+	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+hello_world.o: hello_world.cpp hello_world.h
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+%.h: %.scxml
+	$(SCXMLCC) $(SCXMLCC_FLAGS) -o $@ $<
+
+.DELETE_ON_ERROR:
+```
+
+Run `make -j`, or `make -j SCXMLCC=../scxmlcc` if you are in `src/examples` and have built the compiler in `src`. For CMake integration, see the [Getting Started guide](getting-started.md#with-cmake).
 
 ## Debugging
-scxmlcc has two options for debugging state machines. One for human readable log output and one for visual debugging with the [scxmlgui](https://github.com/fmorbini/scxmlgui/) tool
+Use `--debug clog` for human-readable traces, or `--debug scxmlgui` and `--debug scxmleditor` for traces in the formats expected by [scxmlgui](https://github.com/fmorbini/scxmlgui/) and [SCXML Editor](https://github.com/alexzhornyak/ScxmlEditor-Tutorial), respectively. The generated machine writes these traces to `std::clog`. Set `machine.model.debug = false` before `init()` to turn tracing off for an instance.
 
 ### Log output
 When scxmlcc is invoked with the `--debug clog` option, the generated state machine will output to std::clog information about transitions taken and entered/exited states.
