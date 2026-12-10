@@ -35,6 +35,7 @@ void scxml_parser::parse_scxml(const ptree &pt)
 		using namespace boost::algorithm;
 		const ptree &xmlattr = pt.get_child("<xmlattr>");
 		boost::optional<string> initial(xmlattr.get_optional<string>("initial"));
+		bool has_initial_child = false;
 		if(initial) split(m_scxml.initial.target, *initial, is_any_of(" "), token_compress_on);
 		m_scxml.name = xmlattr.get<string>("name", m_scxml.name);
 
@@ -45,12 +46,16 @@ void scxml_parser::parse_scxml(const ptree &pt)
 			else if (it->first == "history") parse_state(it->second, boost::shared_ptr<state>());
 			else if (it->first == "final") parse_final(it->second, boost::shared_ptr<state>());
 			else if (it->first == "parallel") parse_parallel(it->second, boost::shared_ptr<state>());
-			else if (it->first == "initial") m_scxml.initial = parse_initial(it->second);
+			else if (it->first == "initial") {
+				m_scxml.initial = parse_initial(it->second);
+				has_initial_child = true;
+			}
 			else if (it->first == "datamodel") m_scxml.datamodel = parse_datamodel(it->second);
 			else if (it->first == "script") m_scxml.scripts.push_back(parse_script(it->second));
 			else if (std::regex_match(it->first, ignore_elements_re)) ; // ignore
 			else cerr << "warning: unknown item '" << it->first << "' in <scxml>" << endl;
 		}
+		if(has_initial_child) validate_initial_targets(m_scxml.initial, nullptr);
 		if(m_scxml.initial.target.size() > 1) parallel_target_sizes.insert(m_scxml.initial.target.size());
 
 		// if initial state is not set, use first state in document order
@@ -84,6 +89,7 @@ void scxml_parser::parse_parallel(const ptree &pt, const boost::shared_ptr<state
 		}
 		st->type.reset("parallel");
 		m_scxml.states.push_back(st);
+		bool has_initial_child = false;
 
 		for (ptree::const_iterator it = pt.begin(); it != pt.end(); ++it) {
 			if (it->first == "<xmlcomment>") ; // ignore comments
@@ -94,11 +100,15 @@ void scxml_parser::parse_parallel(const ptree &pt, const boost::shared_ptr<state
 			else if (it->first == "transition") st->transitions.push_back(parse_transition(it->second));
 			else if (it->first == "onentry") st->entry_actions += parse_entry(it->second);
 			else if (it->first == "onexit") st->exit_actions += parse_entry(it->second);
-			else if (it->first == "initial") st->initial = parse_initial(it->second);
+			else if (it->first == "initial") {
+				st->initial = parse_initial(it->second);
+				has_initial_child = true;
+			}
 			else if (std::regex_match(it->first, ignore_elements_re)) ; // ignore
 			else cerr << "warning: unknown item '" << it->first << "' in <parallel>" << endl;
 		}
 
+		if(has_initial_child) validate_initial_targets(st->initial, st.get());
 		// if parent initial state is not set, use first state in document order
 		// if parent is parallel, also use first state. Other children are entered implicit
 		if(parent && parent->initial.target.empty()) {
@@ -159,13 +169,20 @@ scxml_parser::data_list scxml_parser::parse_datamodel(const ptree &pt)
 scxml_parser::transition scxml_parser::parse_initial(const ptree &pt)
 {
 	scxml_parser::transition initial;
-	initial.event.push_back("initial");
+	bool found_transition = false;
 
 	try {
 
 		for (ptree::const_iterator it = pt.begin(); it != pt.end(); ++it) {
 			if (it->first == "<xmlcomment>") ; // ignore comments
-			else if (it->first == "transition") initial = *parse_transition(it->second);
+			else if (it->first == "transition") {
+				if (found_transition) {
+					cerr << "error: <initial> must contain exactly one <transition>" << endl;
+					exit(1);
+				}
+				initial = *parse_transition(it->second);
+				found_transition = true;
+			}
 			else if (std::regex_match(it->first, ignore_elements_re)) ; // ignore
 			else cerr << "warning: unknown item '" << it->first << "' in <initial>" << endl;
 		}
@@ -176,7 +193,47 @@ scxml_parser::transition scxml_parser::parse_initial(const ptree &pt)
 		exit(1);
 	}
 
+	if (!found_transition) {
+		cerr << "error: <initial> must contain exactly one <transition>" << endl;
+		exit(1);
+	}
+	if (!initial.event.empty() || initial.condition) {
+		cerr << "error: <initial> transition cannot specify event or cond" << endl;
+		exit(1);
+	}
+	if (initial.target.empty() || initial.target.front().empty()) {
+		cerr << "error: <initial> transition requires a non-empty target" << endl;
+		exit(1);
+	}
 	return initial;
+}
+
+void scxml_parser::validate_initial_targets(const transition &initial, const state *owner) const
+{
+	for (const auto &target : initial.target) {
+		bool found = false;
+		for (const auto &candidate : m_scxml.states) {
+			if (candidate->id != target) continue;
+			if (!owner) {
+				found = true;
+				break;
+			}
+			for (auto ancestor = candidate->parent.get(); ancestor; ancestor = ancestor->parent.get()) {
+				if (ancestor == owner) {
+					found = true;
+					break;
+				}
+			}
+			if (found) break;
+		}
+		if (!found) {
+			cerr << "error: <initial> transition target '" << target << '\'';
+			if (owner) cerr << " must be a descendant of state '" << owner->id << '\'';
+			else cerr << " does not name a state";
+			cerr << endl;
+			exit(1);
+		}
+	}
 }
 
 void scxml_parser::parse_state(const ptree &pt, const boost::shared_ptr<state> &parent)
@@ -191,6 +248,7 @@ void scxml_parser::parse_state(const ptree &pt, const boost::shared_ptr<state> &
 			st->parent = parent;
 		}
 		boost::optional<string> initial(xmlattr.get_optional<string>("initial"));
+		bool has_initial_child = false;
 		if(initial) split(st->initial.target, *initial, is_any_of(" "), token_compress_on);
 		m_scxml.states.push_back(st);
 
@@ -210,12 +268,14 @@ void scxml_parser::parse_state(const ptree &pt, const boost::shared_ptr<state> &
 					exit(1);
 				}
 				st->initial = parse_initial(it->second);
+				has_initial_child = true;
 			}
 			else if (it->first == "datamodel") { scxml_parser::data_list m = parse_datamodel(it->second); m_scxml.datamodel.insert(m_scxml.datamodel.end(), m.begin(), m.end()); }
 			else if (std::regex_match(it->first, ignore_elements_re)) ; // ignore
 			else cerr << "warning: unknown item '" << it->first << "' in <state>" << endl;
 		}
 
+		if(has_initial_child) validate_initial_targets(st->initial, st.get());
 		// if parent initial state is not set, use first state in document order
 		// if parent is parallel, also use first state. Other children are entered implicit
 		if(parent && parent->initial.target.empty()) {

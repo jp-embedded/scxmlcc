@@ -96,6 +96,7 @@ class scxml_parser
 		boost::shared_ptr<data> parse_data(const boost::property_tree::ptree &pt);
 		data_list parse_datamodel(const boost::property_tree::ptree &pt);
 		transition parse_initial(const boost::property_tree::ptree &pt);
+		void validate_initial_targets(const transition &initial, const state *owner) const;
 		boost::shared_ptr<transition> parse_transition(const boost::property_tree::ptree &pt);
 		boost::shared_ptr<action> parse_script(const boost::property_tree::ptree &pt);
 		boost::shared_ptr<action> parse_log(const boost::property_tree::ptree &pt);
@@ -107,4 +108,3 @@ class scxml_parser
 
 
 #endif
-
