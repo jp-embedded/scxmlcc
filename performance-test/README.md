@@ -1,0 +1,95 @@
+# Performance tests
+
+This standalone harness compares scxmlcc-generated C++, the uSCXML interpreter,
+and the Qt SCXML runtime on identical SCXML charts and named events. Nothing here
+is fetched or built by the regular scxmlcc build or test suite.
+
+## Run the comparison
+
+The pilot targets Linux. It requires GNU Make, Git, Python 3, CMake, and a C++17
+compiler, plus the development dependencies for the engines you select. For
+example, on Ubuntu 24.04:
+
+```sh
+sudo apt install build-essential cmake git python3 libboost-all-dev \
+  libcurl4-openssl-dev libevent-dev libssl-dev libxerces-c-dev qt6-base-private-dev
+
+make -C performance-test fetch
+make -C performance-test build
+make -C performance-test smoke
+make -C performance-test run
+```
+
+`fetch` checks out pinned uSCXML and Qt SCXML commits. `build`, `smoke`, and
+`run` fetch any selected sources they need if not already present. The Qt
+source build uses the installed **Qt Base 6.4.2** development SDK, including
+private headers; it does not fetch or rebuild Qt Base. An SDK can also be
+selected with `QT_SDK=/absolute/path/to/qt`. To compare with an already-built
+Qt SCXML 6.4.2 SDK instead, set `QT_SYSTEM_SCXML=1`; the report identifies this
+as a system build, not the pinned source build.
+
+Use the same Make settings consistently across commands. For example:
+
+```sh
+make -C performance-test run ENGINES=scxmlcc
+make -C performance-test run ENGINES='scxmlcc qt' CHARTS=controller SAMPLES=7 CYCLES=20000
+```
+
+`BUILD` selects the output directory (default: `performance-test/build/`).
+Use a fresh `BUILD` directory when changing the toolchain, SDK, or optimization
+settings. `JOBS` sets the CMake build parallelism; `SAMPLES` (default 5),
+`CYCLES` (default 10,000), and `TIMEOUT` (seconds per process, default 30)
+control the run. `SCXMLCC=/absolute/path/to/scxmlcc` uses an existing compiler
+instead of building it from the checkout. Use `USCXML_SDK=/absolute/path/to/sdk`
+if the uSCXML development dependencies live outside the system search path.
+
+### What the numbers mean
+
+- **Flat switch:** a two-state chart with a targetless `tick` and a state-changing
+  `toggle`. **Equipment controller:** startup, stop, and fault recovery alongside
+  independent sensor and communications monitors. Its repeatable event trace
+  also includes targetless and unhandled events that leave the active states unchanged.
+- The adapters use each engine's ordinary named-event API. For Qt, the adapter
+  pumps the event loop until `reachedStableState`; it does not time just
+  `submitEvent()`. scxmlcc is measured with `--stringevents`, not member-pointer
+  dispatch. The uSCXML backend uses its normal interpreter.
+- Before any timing, the adapters check the expected active/inactive states
+  after each event in the trace. Every timed process repeats that check once,
+  warms up by replaying the trace, and times only the dispatch loop. Construction,
+  parsing, warm-up, and checking are outside the timed interval. All engines
+  must pass the same checks to appear in the report.
+- `build/results/dispatch.csv` contains the sample times; `summary.md` reports
+  the median and range in nanoseconds per processed event. `environment.json`
+  records the hardware, toolchain, and revisions. The report represents these
+  charts, APIs, and build settings, not a general ranking of SCXML engines.
+
+To add another shared chart, use SCXML constructs supported by all selected
+engines, give the document a C++-compatible `name` matching the filename stem,
+and put a `.trace` file beside it. On each row, list the event followed by all
+atomic state IDs; prefix an ID with `!` when it should be inactive. Use `-` for the
+initial configuration. The last row must describe the initial configuration
+again so the trace can be repeated without resetting the machine.
+
+## Capacity stress tests
+
+```sh
+make -C performance-test stress STRESS_SIZES='4 16 64' STRESS_SECONDS=5
+```
+
+This separate scxmlcc capacity probe fetches the pinned uSCXML
+[Transitions and LCCA fixtures](https://github.com/tklab-tud/uscxml/tree/master/test/benchmarks).
+They repeatedly enter `mark` through eventless transitions, stressing conflict
+resolution and deep exits. They are intentionally large, artificial charts,
+not a model of ordinary event dispatch. The benchmark measures `mark` entries/sec
+over a five-second window by default, starting at the first entry. Generation and
+compilation are excluded from this measurement. They have a separate, adjustable
+safety limit of 600 seconds per stage (`STRESS_BUILD_TIMEOUT`). `TIMEOUT` still
+limits the total runtime of each test process (30 seconds by default); increase
+it if you request a longer sampling window or expect a slow startup.
+
+`build/results/stress.csv` records the runtime rates and any setup failures or
+timeouts as separate stages. A timeout is not a throughput result. The default
+probe uses sizes 4, 16, and 64; request 256 or 512 explicitly for larger charts.
+
+The pilot does not yet compare these stress fixtures across engines. It also
+does not include uSCXML's generated ANSI C, Apache Commons SCXML, SCION, or LXSC.

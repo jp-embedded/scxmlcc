@@ -1,0 +1,5 @@
+- off !on
+tick off !on
+toggle !off on
+tick !off on
+toggle off !on

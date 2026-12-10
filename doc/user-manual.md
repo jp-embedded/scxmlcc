@@ -497,4 +497,42 @@ Where `my_machine` is your state machine and `1234` is the tcp port to use. This
 
 
 ## Performance
-todo
+
+The [performance harness](../performance-test/README.md) runs the same SCXML
+charts and named event sequences on scxmlcc, the uSCXML interpreter, and Qt
+SCXML. It checks the active states after each event before timing. The measured
+interval includes processing each event until the machine is stable, but not
+loading the chart, constructing the machine, warming up, or checking the states.
+
+One run on an AMD Ryzen Threadripper PRO 7955WX (Ubuntu 24.04, GCC 13.3,
+`-O3 -DNDEBUG`) produced these medians over seven samples of 50,000 trace cycles:
+
+| Implementation | Flat switch (ns/event) | Equipment controller (ns/event) |
+| --- | ---: | ---: |
+| scxmlcc (`bfddc1a`, `--stringevents`) | 14.4 | 319.4 |
+| uSCXML (`11013b76`, interpreter) | 590.3 | 1,066.4 |
+| Qt SCXML 6.4.2 (runtime-loaded) | 2,914.8 | 3,308.7 |
+
+The controller exercises normal startup and shutdown, a fault and recovery,
+and independent sensor and communications states. Qt's measurement includes
+its event-loop work, not just queue submission. These numbers characterize
+the tested charts and APIs; they are not a general ranking of SCXML engines.
+See the [setup instructions](../performance-test/README.md#run-the-comparison),
+then run `taskset -c 4 make -C performance-test run SAMPLES=7 CYCLES=50000`
+(substitute a CPU available on your machine) to regenerate the summary and raw samples.
+
+The upstream uSCXML **Transitions** and **LCCA** charts are separate runtime
+stress tests. They measure repeated entries into `mark` over a fixed observation
+window. Header generation and C++ compilation are setup, not part of the timed
+measurement. Run `make -C performance-test stress`; use `STRESS_BUILD_TIMEOUT`
+to adjust the separate setup safety limit (600 seconds per stage by default).
+
+In a five-second scxmlcc run on the machine above, all six fixtures completed:
+
+| Workload (`mark` entries/sec) | Size 4 | Size 16 | Size 64 |
+| --- | ---: | ---: | ---: |
+| Transitions | 1,131,740 | 111,611 | 8,577 |
+| LCCA | 163,080 | 1,099 | 5.13 |
+
+These are deliberately extreme eventless workloads. The rates are not
+comparable to the named-event latency measurements above.

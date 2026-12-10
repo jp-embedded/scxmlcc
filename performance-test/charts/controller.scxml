@@ -1,0 +1,37 @@
+<scxml name="controller" version="1.0" datamodel="null" initial="equipment" xmlns="http://www.w3.org/2005/07/scxml">
+  <parallel id="equipment">
+    <state id="control" initial="off">
+      <transition event="heartbeat" />
+      <state id="off">
+        <transition event="start" target="starting" />
+      </state>
+      <state id="starting">
+        <transition event="started" target="running" />
+        <transition event="fault" target="fault" />
+      </state>
+      <state id="running">
+        <transition event="stop" target="off" />
+        <transition event="fault" target="fault" />
+      </state>
+      <state id="fault">
+        <transition event="reset" target="off" />
+      </state>
+    </state>
+    <state id="sensor_monitor" initial="sensor_normal">
+      <state id="sensor_normal">
+        <transition event="sensor_warning" target="sensor_alarm" />
+      </state>
+      <state id="sensor_alarm">
+        <transition event="sensor_clear" target="sensor_normal" />
+      </state>
+    </state>
+    <state id="communications_monitor" initial="comm_up">
+      <state id="comm_up">
+        <transition event="link_lost" target="comm_down" />
+      </state>
+      <state id="comm_down">
+        <transition event="link_restored" target="comm_up" />
+      </state>
+    </state>
+  </parallel>
+</scxml>

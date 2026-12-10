@@ -1,0 +1,10 @@
+<scxml name="flat" version="1.0" datamodel="null" initial="off" xmlns="http://www.w3.org/2005/07/scxml">
+  <state id="off">
+    <transition event="toggle" target="on" />
+    <transition event="tick" />
+  </state>
+  <state id="on">
+    <transition event="toggle" target="off" />
+    <transition event="tick" />
+  </state>
+</scxml>

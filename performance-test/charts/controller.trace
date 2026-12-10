@@ -1,0 +1,15 @@
+- off !starting !running !fault sensor_normal !sensor_alarm comm_up !comm_down
+start !off starting !running !fault sensor_normal !sensor_alarm comm_up !comm_down
+started !off !starting running !fault sensor_normal !sensor_alarm comm_up !comm_down
+heartbeat !off !starting running !fault sensor_normal !sensor_alarm comm_up !comm_down
+diagnostics_poll !off !starting running !fault sensor_normal !sensor_alarm comm_up !comm_down
+stop off !starting !running !fault sensor_normal !sensor_alarm comm_up !comm_down
+sensor_warning off !starting !running !fault !sensor_normal sensor_alarm comm_up !comm_down
+link_lost off !starting !running !fault !sensor_normal sensor_alarm !comm_up comm_down
+start !off starting !running !fault !sensor_normal sensor_alarm !comm_up comm_down
+started !off !starting running !fault !sensor_normal sensor_alarm !comm_up comm_down
+fault !off !starting !running fault !sensor_normal sensor_alarm !comm_up comm_down
+heartbeat !off !starting !running fault !sensor_normal sensor_alarm !comm_up comm_down
+reset off !starting !running !fault !sensor_normal sensor_alarm !comm_up comm_down
+sensor_clear off !starting !running !fault sensor_normal !sensor_alarm !comm_up comm_down
+link_restored off !starting !running !fault sensor_normal !sensor_alarm comm_up !comm_down
