@@ -21,8 +21,17 @@
     <ClCompile Include="..\..\test\test_t.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\test\test_conformance.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <CustomBuild Include="..\..\..\performance-test\conformance\parallel_action_order.scxml">
+      <Filter>Source Files</Filter>
+    </CustomBuild>
+    <CustomBuild Include="..\..\..\performance-test\conformance\cross_region_internal_external.scxml">
+      <Filter>Source Files</Filter>
+    </CustomBuild>
     <CustomBuild Include="..\..\test\test144.txml">
       <Filter>Source Files</Filter>
     </CustomBuild>

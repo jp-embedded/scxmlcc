@@ -299,6 +299,16 @@ TEST(event_tokens, 3)
 	EXPECT_TRUE(sc.model.In<sc_event_tokens::state_default>());
 }
 
+#ifdef SCXMLCC_TEST_STRING_EVENTS
+TEST(event_tokens, unlisted_string_matches_wildcard)
+{
+	sc_event_tokens sc;
+	sc.init();
+	sc.dispatch("unlisted.example");
+	EXPECT_TRUE(sc.model.In<sc_event_tokens::state_default>());
+}
+#endif
+
 struct sc_conditional::user_model
 {
 	bool e0, e1, e2;
@@ -548,10 +558,12 @@ TEST(select_once, inherited_targetless_candidate_runs_once)
 {
 	sc_select_once sc;
 	sc.init();
-	sc.dispatch(&sc_select_once::state::event_once);
+	for (int count = 1; count <= 2; ++count) {
+		sc.dispatch(&sc_select_once::state::event_once);
+		EXPECT_EQ(count, sc.model.once_guard_evaluations);
+		EXPECT_EQ(count, sc.model.once_actions);
+	}
 
-	EXPECT_EQ(1, sc.model.once_guard_evaluations);
-	EXPECT_EQ(1, sc.model.once_actions);
 	EXPECT_TRUE(sc.model.In<sc_select_once::state_left1>());
 	EXPECT_TRUE(sc.model.In<sc_select_once::state_right1>());
 	EXPECT_EQ(4, sc.model.cur_state.size());

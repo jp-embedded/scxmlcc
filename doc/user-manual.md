@@ -1,7 +1,7 @@
 [Home](https://github.com/jp-embedded/scxmlcc) | [Documentation](index.md) | [Latest Release](https://github.com/jp-embedded/scxmlcc/releases) | [scxmlgui](https://github.com/fmorbini/scxmlgui/) | [Scxml Editor](https://github.com/alexzhornyak/ScxmlEditor-Tutorial)
 # Users Manual
 ## Current Status
-All the following tags from the scxml standard are supported: `<scxml>`, `<state>`, `<parallel>`, `<transition>`, `<initial>`, `<final>`, `<onentry>`, `<onexit>`, `<raise>`, `<log>`, `<assign>`, `<script>`, `<datamodel>`, `<data>`. For some tags, not all attributes may be supported. See below for further description.
+scxmlcc implements a subset of [W3C SCXML 1.0](https://www.w3.org/TR/scxml/), not a fully conforming SCXML processor. It recognizes `<scxml>`, `<state>`, `<parallel>`, `<transition>`, `<initial>`, `<final>`, `<onentry>`, `<onexit>`, `<raise>`, `<log>`, `<assign>`, `<script>`, `<datamodel>`, and `<data>`. Some constructs and attributes have limitations described below.
   
 ## Core Constructs
 This is a description of the supported core constructs and attributes from the scxml standard.
@@ -86,17 +86,19 @@ If not all children of a `<paralel>` state is included, the remaining children w
 
 ### Parallel State (`<parallel>`)
 
-This construct is currently only partially implemented. Also, other constructs may currently not work correctly in combination with parallel states.
+For parallel machines, each microstep runs all exit handlers in reverse document order, then transition actions in document order, then entry handlers in document order. An internal transition to descendants of its compound source preserves that source; the corresponding external transition exits and re-enters it. Default entry fills every region of an entered parallel state. See [SCXML §3.13](https://www.w3.org/TR/scxml/#SelectingTransitions) and the [executable probes](../performance-test/conformance/README.md).
 
 Parallel machines maintain a list of active states and select transitions across those states before executing them. See [Parallel-region scaling](#parallel-region-scaling) for how dispatch time changes as regions are added.
 
 The `<parallel>` element encapsulates a set of child states which are simultaneously active.
 
-Generated machines store the active states and any siblings being entered in
-fixed-capacity lists sized from the chart. These lists do not allocate from
-the heap. The array-backed `model.cur_state` supports indexing, iteration,
-and `size()`. Event queues use the supplied `std::pmr::memory_resource` in
-C++17 mode; their capacity is not inferred from the chart. This is not a
+Generated machines store the configuration in a bitset and the active leaves
+in a fixed-capacity list sized from the chart. Neither allocates from the
+heap. The array-backed `model.cur_state` supports indexing, iteration,
+and `size()` for stable configurations. Use `model.In<T>()` inside callbacks
+to query the configuration as states are being exited or entered. Event queues
+use the supplied `std::pmr::memory_resource` in C++17 mode; their capacity is
+not inferred from the chart. This is not a
 general no-heap guarantee: model strings can allocate during construction,
 and string events, tracing, and user code may allocate separately.
 
@@ -140,14 +142,14 @@ A space-separated list of event descriptors. For example, `event="start resume"`
 Dots separate tokens in an event name. A descriptor such as `door` can match `door.open`, but not `doorbell`. A trailing `.*` is removed, so `door.*` behaves like `door`, including matching `door` itself. This is not general glob matching.
 
 - **C++ event dispatch:** Pass a generated member pointer, for example `machine.dispatch(&sc_alarm::state::event_door_open)` if the chart defines that event. Generated handlers can fall back to shorter dotted prefixes. A standalone `*` transition can catch a generated event that falls through to the wildcard handler.
-- **String dispatch (`--stringevents`):** `machine.dispatch("door.open")` looks up the exact name first, then removes trailing dot-separated tokens until it finds a generated handler. If no prefix is known, it checks eventless transitions instead of dispatching to `*`.
+- **String dispatch (`--stringevents`):** `machine.dispatch("door.open")` looks up the exact name first, then removes trailing dot-separated tokens until it finds a generated handler. Parallel machines consider matching exact, prefix, and `*` descriptors in document order within each state. Non-parallel machines can still prefer an exact handler over an earlier prefix handler.
 
 ##### `cond`
 A C++ expression that must evaluate to true for the transition to be taken. See [The `cplusplus` datamodel](#the-cplusplus-datamodel) for examples.
 
 
 ##### `target`
-The id of the state to transition to.
+The ID of the state to transition to. In parallel charts this may be a space-separated list of target IDs that form a legal state specification.
 
 ##### `type`
 Can be `"internal"` or `"external"`. If omitted, the type is external. If the type is internal and the target state is a descendant of the transitions source state, the transition will not exit and re-enter its source state, while an external one will. Internal transitions are useful for initial transitions as a child of [`<initial>`](user-manual.md#initial-initial)
@@ -225,7 +227,7 @@ None.
 
 When a final state is entered, a `done.state.ID` event is raised, where ID is the id of the parent state. If this parent state is a child of a `<parallel>` element, and all of the `<parallel>`'s other children are also in final states, a `done.state.ID` event is raised where ID is the id of the `<parallel>` element.
 
-If the entered final state is a child of the `<scxml>` element, the state machine must terminate. This is currently not implemented.
+If the entered final state is a child of the `<scxml>` element, the state machine must terminate. Parallel charts stop processing events and exit the remaining active states. Non-parallel charts do not yet implement this termination behavior.
 
 #### Attributes
 
@@ -346,7 +348,7 @@ Allows the state machine to generate a logging message. In the generated code th
 An optional label. If specified, the log message is prefixed with `[L]`, where L is the label.
 
 ##### expr
-The literal message to log, not a C++ expression. Use a [`<script>`](#script-script) to log computed values.
+An optional literal message to log, not a C++ expression. Use a [`<script>`](#script-script) to log computed values.
 
 #### Valid Children
 None.
@@ -517,12 +519,12 @@ One run on an AMD Ryzen Threadripper PRO 7955WX (Ubuntu 24.04, GCC 13.3,
 
 | Implementation | Flat switch (ns/event) | Equipment controller: 3 parallel regions (ns/event) |
 | --- | ---: | ---: |
-| scxmlcc (`683e599`, default member pointers) | 10.6 | 25.3 |
-| scxmlcc (`683e599`, `--stringevents`) | 15.0 | 35.2 |
-| uSCXML (`11013b76`, `large` interpreter) | 612.2 | 1,116.0 |
-| uSCXML (`11013b76`, `fast` interpreter) | 615.4 | 1,123.4 |
-| uSCXML (`11013b76`, generated ANSI C) | 46.1 | 142.1 |
-| Qt SCXML 6.4.2 (runtime-loaded) | 2,958.8 | 3,358.6 |
+| scxmlcc (default member pointers) | 10.7 | 41.7 |
+| scxmlcc (`--stringevents`) | 15.3 | 53.9 |
+| uSCXML (`11013b76`, `large` interpreter) | 617.7 | 1,128.9 |
+| uSCXML (`11013b76`, `fast` interpreter) | 608.3 | 1,110.9 |
+| uSCXML (`11013b76`, generated ANSI C) | 45.8 | 142.2 |
+| Qt SCXML 6.4.2 (runtime-loaded) | 2,997.7 | 3,358.7 |
 
 The controller has three concurrently active regions: equipment control,
 sensor monitoring, and communications monitoring. It exercises normal startup
@@ -549,10 +551,10 @@ pointers over nine samples of 50,000 trace cycles on the machine above.
 
 | Regions | One reacts (ns/event) | All react (ns/event) | Switch configurations (ns/event) |
 | ---: | ---: | ---: | ---: |
-| 2 | 20.4 | 22.9 | 28.8 |
-| 4 | 25.4 | 38.7 | 65.8 |
-| 8 | 87.3 | 88.7 | 187.8 |
-| 16 | 191.5 | 325.3 | 604.2 |
+| 2 | 35.7 | 48.1 | 50.3 |
+| 4 | 50.9 | 127.1 | 118.2 |
+| 8 | 87.1 | 308.0 | 245.9 |
+| 16 | 266.8 | 748.8 | 579.6 |
 
 To reproduce the timing run:
 

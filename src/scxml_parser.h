@@ -21,6 +21,7 @@
 #include <boost/property_tree/ptree.hpp>
 #include <boost/property_tree/xml_parser.hpp>
 #include <boost/smart_ptr/shared_ptr.hpp>
+#include <limits>
 #include <string>
 #include <list>
 #include <set>
@@ -53,6 +54,7 @@ class scxml_parser
 			plist<action> actions;
 			boost::optional<std::string> type;
 			boost::optional<std::string> condition;
+			std::size_t order = std::numeric_limits<std::size_t>::max();
 		};
 		typedef plist<transition> transition_list;
 
@@ -87,6 +89,7 @@ class scxml_parser
 
 	protected:
 		scxml m_scxml;
+		std::size_t next_transition_order = 0;
 
 		void parse_scxml(const boost::property_tree::ptree &pt);
 		void parse(const boost::property_tree::ptree &pt);

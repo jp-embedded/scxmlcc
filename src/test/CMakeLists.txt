@@ -45,7 +45,9 @@ include( scxmlcc_generator )
 #    test_t.cpp currently disabled because dies not work with scxmlcc_generator
 add_executable( test_scxml
     test.cpp
+    test_conformance.cpp
     )
+target_compile_definitions(test_scxml PRIVATE SCXMLCC_TEST_STRING_EVENTS)
 
 file(GLOB txmls "test*.txml")
 find_program( XSLT xsltproc )
@@ -76,6 +78,8 @@ scxmlcc_generator(
     ${CMAKE_CURRENT_SOURCE_DIR}/stringevents.scxml
     ${CMAKE_CURRENT_SOURCE_DIR}/parallel_exit.scxml
     ${CMAKE_CURRENT_SOURCE_DIR}/select_once.scxml
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../performance-test/conformance/parallel_action_order.scxml
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../performance-test/conformance/cross_region_internal_external.scxml
   TARGETS
     test_scxml
   )

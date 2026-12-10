@@ -1,0 +1,54 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" name="cross_region_internal_external" version="1.0" datamodel="null" initial="outer">
+  <state id="outer" initial="regions">
+    <onentry><log label="outer_entry" /></onentry>
+    <onexit><log label="outer_exit" /></onexit>
+    <transition event="stop" target="finished" />
+    <transition event="internal_a2" target="a2" type="internal">
+      <log label="internal_to_a2" />
+    </transition>
+    <transition event="internal_reset" target="a1" type="internal">
+      <log label="internal_to_a1" />
+    </transition>
+    <transition event="external_a2" target="a2" type="external">
+      <log label="external_to_a2" />
+    </transition>
+    <transition event="external_reset" target="a1" type="external">
+      <log label="external_to_a1" />
+    </transition>
+    <transition event="both" target="b2 a2" type="internal">
+      <log label="internal_to_both" />
+    </transition>
+    <transition event="both_reset" target="b1 a1" type="internal"/>
+    <parallel id="regions">
+      <onentry><log label="regions_entry" /></onentry>
+      <onexit><log label="regions_exit" /></onexit>
+      <state id="region_a" initial="a1">
+        <onentry><log label="region_a_entry" /></onentry>
+        <onexit><log label="region_a_exit" /></onexit>
+        <state id="a1">
+          <onentry><log label="a1_entry" /></onentry>
+          <onexit><log label="a1_exit" /></onexit>
+        </state>
+        <state id="a2">
+          <onentry><log label="a2_entry" /></onentry>
+          <onexit><log label="a2_exit" /></onexit>
+        </state>
+      </state>
+      <state id="region_b" initial="b1">
+        <onentry><log label="region_b_entry" /></onentry>
+        <onexit><log label="region_b_exit" /></onexit>
+        <state id="b1">
+          <onentry><log label="b1_entry" /></onentry>
+          <onexit><log label="b1_exit" /></onexit>
+        </state>
+        <state id="b2">
+          <onentry><log label="b2_entry" /></onentry>
+        </state>
+      </state>
+    </parallel>
+  </state>
+  <final id="finished">
+    <onentry><log label="finished_entry" /></onentry>
+    <onexit><log label="finished_exit" /></onexit>
+  </final>
+</scxml>

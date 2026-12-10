@@ -41,11 +41,12 @@ QT_SDK ?=
 QT_PREFIX := $(BUILD)/qt-prefix
 QT_SYSTEM_SCXML ?= 0
 
-.PHONY: help fetch build smoke run stress parallel parallel-generate \
+.PHONY: help fetch build smoke run stress parallel parallel-generate conformance \
 	build-scxmlcc build-scxmlcc-string fetch-qt build-qt
 help:
 	@echo 'make fetch | build | smoke | run | stress'
 	@echo 'make parallel (PARALLEL_REGIONS, PARALLEL_WORKLOADS, PARALLEL_ENGINES, PARALLEL_CYCLES, PARALLEL_SAMPLES)'
+	@echo 'make conformance (strict SCXML transition and action-order probes)'
 	@echo 'See README.md for prerequisites and benchmark settings.'
 
 fetch: $(if $(filter uscxml uscxml-%,$(ENGINES)),fetch-uscxml) $(if $(filter qt,$(ENGINES)),fetch-qt)
@@ -148,3 +149,7 @@ stress: fetch-uscxml $(SCXMLCC)
 		--scxmlcc "$(SCXMLCC)" --cxx "$(CXX)" --cxxflags="$(CXXFLAGS)" \
 		--timeout $(TIMEOUT) --build-timeout $(STRESS_BUILD_TIMEOUT) \
 		--seconds $(STRESS_SECONDS) --sizes $(STRESS_SIZES)
+
+conformance: $(SCXMLCC)
+	$(PYTHON) "$(ROOT)/conformance/run.py" --scxmlcc "$(SCXMLCC)" --cxx "$(CXX)" \
+		--build "$(BUILD)/conformance" --timeout $(TIMEOUT)

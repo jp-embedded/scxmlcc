@@ -20,7 +20,7 @@ all: test
 CPPFLAGS := -Wall -Wpedantic -Wold-style-cast -Wshadow -O2 -MD -MP
 CPPFLAGS += -std=c++17 -isystem gtest-1.8.1/include -pthread
 
-test.objs := test.o test_b.o test_t.o test_s.o test_ts.o
+test.objs := test.o test_b.o test_t.o test_s.o test_ts.o test_conformance.o
 
 test.txml := $(wildcard *.txml)
 # The allocation regression has a standalone CMake runner.
@@ -40,6 +40,7 @@ test.gen += $(patsubst %.txml,%_s.h,$(test.txml))
 test.gen += $(patsubst %.scxml,%_s.h,$(test.scxml))
 test.gen += $(patsubst %.txml,%_ts.h,$(test.txml))
 test.gen += $(patsubst %.scxml,%_ts.h,$(test.scxml))
+test.gen += parallel_action_order.h cross_region_internal_external.h
 
 # These don't compile 
 baremetal_skip := test364_b.h test372_b.h test412_b.h test504_b.h test505_b.h test506_b.h test533_b.h test570_b.h test576_b.h 
@@ -55,6 +56,12 @@ clean: gtest.clean
 	rm -f timer_switch.scxml
 
 $(test.objs): libgtest.a | $(test.gen)
+
+parallel_action_order.h: ../../performance-test/conformance/parallel_action_order.scxml
+	$(SCXMLCC) --stringevents -o $@ $<
+
+cross_region_internal_external.h: ../../performance-test/conformance/cross_region_internal_external.scxml
+	$(SCXMLCC) --stringevents -o $@ $<
 
 test: $(test.objs)
 	$(CXX) -o $@ $^ libgtest.a -lpthread

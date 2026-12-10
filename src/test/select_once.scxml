@@ -57,5 +57,5 @@
       <assign location="second_duplicate_actions" expr="second_duplicate_actions + 1"/>
     </transition>
   </state>
-  <final id="done"/>
+  <state id="done"/>
 </scxml>

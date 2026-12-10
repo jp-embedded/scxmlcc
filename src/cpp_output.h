@@ -23,6 +23,7 @@
 #include "options.h"
 
 #include <ostream>
+#include <vector>
 
 class cpp_output {
 
@@ -51,22 +52,21 @@ class cpp_output {
 	std::string state_actions_t();
 	std::string state_composite_t();
 	std::string state_final_t();
-	std::string state_parallel_t();
 	void gen_model_decl();
 	void gen_model_base_data();
-	void gen_model_base_finals();
 	void gen_model_base();
 	void gen_state_base();
 	void gen_state_composite_base();
 	void gen_state_final_base();
-	void gen_state_parallel_base();
 	void gen_state_actions_base();
 	void gen_transition_base();
+	void gen_parallel_transition_base();
 	void gen_parallel_state_list(std::size_t capacity);
-	void gen_parallel_transition(const std::string &type, const std::string &actions, bool has_target);
 	void gen_parallel_selection(std::size_t capacity);
 	void gen_parallel_dispatch();
-	void gen_state(const scxml_parser::state &state, std::size_t first_transition, bool has_children);
+	void gen_state(const scxml_parser::state &state, std::size_t first_cached_transition);
+	void gen_state_metadata(const scxml_parser::state &state);
+	void gen_parallel_state_transitions(const scxml_parser::state &state, std::size_t first_cached_transition);
 	void gen_with_begin(bool cond);
 	void gen_with_end(bool cond);
 	void gen_action_part_log(scxml_parser::action &a);
@@ -81,8 +81,10 @@ class cpp_output {
 	void trim();
 
 	private:
-	scxml_parser::state_list children(const scxml_parser::state &state);
-	scxml_parser::state_list states(const std::string &type);
+	std::map<const scxml_parser::state *, std::size_t> state_indices;
+	std::map<std::string, const scxml_parser::state *> states_by_id;
+	std::set<const scxml_parser::state *> compound_candidates;
+	std::vector<std::size_t> subtree_ends;
 	std::set<std::string> get_event_names() const;
 };
 

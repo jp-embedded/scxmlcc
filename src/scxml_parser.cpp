@@ -102,7 +102,11 @@ void scxml_parser::parse_parallel(const ptree &pt, const boost::shared_ptr<state
 			else if (it->first == "state") parse_state(it->second, st);
 			else if (it->first == "history") parse_state(it->second, st);
 			else if (it->first == "parallel") parse_parallel(it->second, st);
-			else if (it->first == "transition") st->transitions.push_back(parse_transition(it->second));
+			else if (it->first == "transition") {
+				auto tr = parse_transition(it->second);
+				tr->order = next_transition_order++;
+				st->transitions.push_back(tr);
+			}
 			else if (it->first == "onentry") st->entry_actions += parse_entry(it->second);
 			else if (it->first == "onexit") st->exit_actions += parse_entry(it->second);
 			else if (it->first == "initial") {
@@ -264,7 +268,11 @@ void scxml_parser::parse_state(const ptree &pt, const boost::shared_ptr<state> &
 			else if (it->first == "history") parse_state(it->second, st);
 			else if (it->first == "final") parse_final(it->second, st);
 			else if (it->first == "parallel") parse_parallel(it->second, st);
-			else if (it->first == "transition") st->transitions.push_back(parse_transition(it->second));
+			else if (it->first == "transition") {
+				auto tr = parse_transition(it->second);
+				tr->order = next_transition_order++;
+				st->transitions.push_back(tr);
+			}
 			else if (it->first == "onentry") st->entry_actions += parse_entry(it->second);
 			else if (it->first == "onexit") st->exit_actions += parse_entry(it->second);
 			else if (it->first == "initial") {
@@ -385,14 +393,11 @@ boost::shared_ptr<scxml_parser::action> scxml_parser::parse_log(const ptree &pt)
 {
 	boost::shared_ptr<action> ac = boost::make_shared<action>();
 	try {
-		const ptree &xmlattr = pt.get_child("<xmlattr>");
-
-		boost::optional<string> label(xmlattr.get_optional<string>("label"));
-		const string expr = xmlattr.get<string>("expr");
-
 		ac->type = "log";
-		if(label) ac->attr["label"] = *label;
-		ac->attr["expr"] = expr;
+		if (const auto xmlattr = pt.get_child_optional("<xmlattr>")) {
+			if (const auto label = xmlattr->get_optional<string>("label")) ac->attr["label"] = *label;
+			if (const auto expr = xmlattr->get_optional<string>("expr")) ac->attr["expr"] = *expr;
+		}
 
 		for (ptree::const_iterator it = pt.begin(); it != pt.end(); ++it) {
 			if (it->first == "<xmlcomment>") ; // ignore comments

@@ -149,3 +149,12 @@ probe uses sizes 4, 16, and 64; request 256 or 512 explicitly for larger charts.
 
 The pilot does not yet compare these stress fixtures across engines. Apache
 Commons SCXML, SCION, and LXSC are not included.
+
+## SCXML conformance probes
+
+`make -C performance-test conformance` checks generated machines against
+selected W3C SCXML 1.0 requirements. It prints expected and actual state
+configurations and action order, and returns nonzero on any mismatch. This is
+separate from the normal tests and benchmark state checks. See the
+[probe documentation](conformance/README.md) for the covered cases and the
+optional state-only cross-checks against other engines.

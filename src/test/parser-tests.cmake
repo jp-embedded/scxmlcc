@@ -32,3 +32,4 @@ check_scxml(initial_root_missing_state 1 "does not name a state" "${scxml}${init
 check_scxml(datamodel_null 0 "^$" "<scxml datamodel='null'><state id='ready'/></scxml>")
 check_scxml(datamodel_cplusplus 0 "^$" "<scxml datamodel='cplusplus'><state id='ready'/></scxml>")
 check_scxml(datamodel_unsupported 0 "unsupported datamodel 'ecmascript'" "<scxml datamodel='ecmascript'><state id='ready'/></scxml>")
+check_scxml(label_only_log 0 "^$" "${scxml}<state id='ready'><onentry><log label='ready'/><log/></onentry></state></scxml>")

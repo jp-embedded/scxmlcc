@@ -1,0 +1,46 @@
+<scxml xmlns="http://www.w3.org/2005/07/scxml" name="parallel_action_order" version="1.0" datamodel="null" initial="running">
+  <state id="running" initial="regions">
+    <parallel id="regions">
+      <state id="left_region" initial="left_compound">
+        <state id="left_compound" initial="left_old">
+          <onentry><log label="left_compound_entry" /></onentry>
+          <onexit><log label="left_compound_exit" /></onexit>
+          <state id="left_old">
+            <onentry><log label="left_old_entry" /></onentry>
+            <onexit><log label="left_old_exit" /></onexit>
+            <transition event="tick" target="left_next">
+              <log label="left_transition" />
+            </transition>
+          </state>
+          <state id="left_next">
+            <onentry><log label="left_next_entry" /></onentry>
+            <onexit><log label="left_next_exit" /></onexit>
+            <transition event="reset" target="left_old">
+              <log label="left_reset_transition" />
+            </transition>
+          </state>
+        </state>
+      </state>
+      <state id="right_region" initial="right_compound">
+        <state id="right_compound" initial="right_old">
+          <onentry><log label="right_compound_entry" /></onentry>
+          <onexit><log label="right_compound_exit" /></onexit>
+          <state id="right_old">
+            <onentry><log label="right_old_entry" /></onentry>
+            <onexit><log label="right_old_exit" /></onexit>
+            <transition event="tick" target="right_next">
+              <log label="right_transition" />
+            </transition>
+          </state>
+          <state id="right_next">
+            <onentry><log label="right_next_entry" /></onentry>
+            <onexit><log label="right_next_exit" /></onexit>
+            <transition event="reset" target="right_old">
+              <log label="right_reset_transition" />
+            </transition>
+          </state>
+        </state>
+      </state>
+    </parallel>
+  </state>
+</scxml>

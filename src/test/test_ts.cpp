@@ -34,7 +34,9 @@
 
 namespace ts {
 
+#define SCXMLCC_TEST_STRING_EVENTS
 #include "all-tests.h"
+#undef SCXMLCC_TEST_STRING_EVENTS
 
 int main(int argc, char *argv[])
 {
