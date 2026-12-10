@@ -85,3 +85,5 @@ target_link_libraries(test_scxml
     )
 
 add_test(scxml_tests test_scxml)
+add_test(NAME scxml_parser_tests COMMAND ${CMAKE_COMMAND}
+  -DSCXMLCC=$<TARGET_FILE:scxmlcc> -P ${CMAKE_CURRENT_SOURCE_DIR}/parser-tests.cmake)

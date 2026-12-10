@@ -204,7 +204,13 @@ void scxml_parser::parse_state(const ptree &pt, const boost::shared_ptr<state> &
 			else if (it->first == "transition") st->transitions.push_back(parse_transition(it->second));
 			else if (it->first == "onentry") st->entry_actions += parse_entry(it->second);
 			else if (it->first == "onexit") st->exit_actions += parse_entry(it->second);
-			else if (it->first == "initial") st->initial = parse_initial(it->second);
+			else if (it->first == "initial") {
+				if (initial) {
+					cerr << "error: state '" << st->id << "' cannot have both an initial attribute and an <initial> child" << endl;
+					exit(1);
+				}
+				st->initial = parse_initial(it->second);
+			}
 			else if (it->first == "datamodel") { scxml_parser::data_list m = parse_datamodel(it->second); m_scxml.datamodel.insert(m_scxml.datamodel.end(), m.begin(), m.end()); }
 			else if (std::regex_match(it->first, ignore_elements_re)) ; // ignore
 			else cerr << "warning: unknown item '" << it->first << "' in <state>" << endl;
@@ -438,4 +444,3 @@ scxml_parser::scxml_parser(const char *name, const std::string& ignore_unknown, 
 	m_scxml.name = name;
 	parse(pt);
 }
-
