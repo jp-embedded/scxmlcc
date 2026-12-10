@@ -1,14 +1,15 @@
 # Performance tests
 
-This standalone harness compares scxmlcc-generated C++, the uSCXML interpreter,
-and the Qt SCXML runtime on identical SCXML charts and event sequences. Nothing here
-is fetched or built by the regular scxmlcc build or test suite.
+This standalone harness compares scxmlcc-generated C++, uSCXML's `large` and
+`fast` interpreters and generated ANSI C, and the Qt SCXML runtime on identical
+SCXML charts and event sequences. Nothing here is fetched or built by the regular
+scxmlcc build or test suite.
 
 ## Run the comparison
 
-The pilot targets Linux. It requires GNU Make, Git, Python 3, CMake, and a C++17
-compiler, plus the development dependencies for the engines you select. For
-example, on Ubuntu 24.04:
+The pilot targets Linux. It requires GNU Make, Git, Python 3, CMake, a C compiler
+(for `uscxml-c`), and a C++17 compiler, plus the development dependencies for the
+engines you select. For example, on Ubuntu 24.04:
 
 ```sh
 sudo apt install build-essential cmake git python3 libboost-all-dev \
@@ -33,6 +34,7 @@ Use the same Make settings consistently across commands. For example:
 ```sh
 make -C performance-test run ENGINES=scxmlcc
 make -C performance-test run ENGINES='scxmlcc scxmlcc-string' CHARTS=controller SAMPLES=7 CYCLES=20000
+make -C performance-test run ENGINES='uscxml-large uscxml-fast uscxml-c'
 ```
 
 `BUILD` selects the output directory (default: `performance-test/build/`).
@@ -46,15 +48,22 @@ if the uSCXML development dependencies live outside the system search path.
 ### What the numbers mean
 
 - **Flat switch:** a two-state chart with a targetless `tick` and a state-changing
-  `toggle`. **Equipment controller:** startup, stop, and fault recovery alongside
-  independent sensor and communications monitors. Its repeatable event trace
-  also includes targetless and unhandled events that leave the active states unchanged.
+  `toggle`. **Equipment controller (3 parallel regions):** startup, stop, and fault
+  recovery in the control region, alongside independent sensor and communications
+  monitors. The trace includes targetless and unhandled events that leave the
+  active states unchanged.
 - `scxmlcc` uses default generation and dispatches C++ member pointers. The
   runner resolves the trace's event names to pointers before checking or timing
   the trace. `scxmlcc-string` uses `--stringevents` and includes the generated
   machine's string lookup, making it the closer comparison to the named-event
-  APIs of uSCXML and Qt. For Qt, the adapter pumps the event loop until
+  APIs of the uSCXML interpreters and Qt. For Qt, the adapter pumps the event loop until
   `reachedStableState`; it does not time just `submitEvent()`.
+- `uscxml-large` and `uscxml-fast` select the upstream microstep implementations
+  explicitly. The old `uscxml` selector is an alias for `uscxml-large`.
+  `uscxml-c` instead builds and calls the generated C machine, excluding code
+  generation and compilation from timing. A small host adapter supplies events
+  and matches their names. The upstream transformer may briefly
+  open TCP ports 30444 and 30445 during the build; the timed C runner does not.
 - Before any timing, the adapters check the expected active/inactive states
   after each event in the trace. Every timed process repeats that check once,
   warms up by replaying the trace, and times only the dispatch loop. Construction,
@@ -96,5 +105,5 @@ it if you request a longer sampling window or expect a slow startup.
 timeouts as separate stages. A timeout is not a throughput result. The default
 probe uses sizes 4, 16, and 64; request 256 or 512 explicitly for larger charts.
 
-The pilot does not yet compare these stress fixtures across engines. It also
-does not include uSCXML's generated ANSI C, Apache Commons SCXML, SCION, or LXSC.
+The pilot does not yet compare these stress fixtures across engines. Apache
+Commons SCXML, SCION, and LXSC are not included.

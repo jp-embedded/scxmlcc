@@ -499,28 +499,34 @@ Where `my_machine` is your state machine and `1234` is the tcp port to use. This
 ## Performance
 
 The [performance harness](../performance-test/README.md) runs the same SCXML
-charts and event sequences on scxmlcc, the uSCXML interpreter, and Qt
-SCXML. It checks the active states after each event before timing. The measured
+charts and event sequences on scxmlcc, uSCXML, and Qt SCXML. It checks the
+active states after each event before timing. The measured
 interval includes processing each event until the machine is stable, but not
 loading the chart, constructing the machine, warming up, or checking the states.
 
 One run on an AMD Ryzen Threadripper PRO 7955WX (Ubuntu 24.04, GCC 13.3,
 `-O3 -DNDEBUG`) produced these medians over seven samples of 50,000 trace cycles:
 
-| Implementation | Flat switch (ns/event) | Equipment controller (ns/event) |
+| Implementation | Flat switch (ns/event) | Equipment controller: 3 parallel regions (ns/event) |
 | --- | ---: | ---: |
-| scxmlcc (`f538b9b`, default member pointers) | 10.7 | 327.1 |
-| scxmlcc (`f538b9b`, `--stringevents`) | 15.2 | 335.1 |
-| uSCXML (`11013b76`, interpreter) | 613.9 | 1,128.3 |
-| Qt SCXML 6.4.2 (runtime-loaded) | 2,932.2 | 3,332.7 |
+| scxmlcc (`8275892`, default member pointers) | 10.7 | 335.7 |
+| scxmlcc (`8275892`, `--stringevents`) | 15.1 | 338.6 |
+| uSCXML (`11013b76`, `large` interpreter) | 608.5 | 1,100.5 |
+| uSCXML (`11013b76`, `fast` interpreter) | 619.6 | 1,129.0 |
+| uSCXML (`11013b76`, generated ANSI C) | 46.3 | 142.0 |
+| Qt SCXML 6.4.2 (runtime-loaded) | 2,972.9 | 3,353.7 |
 
-The controller exercises normal startup and shutdown, a fault and recovery,
-and independent sensor and communications states. In default scxmlcc mode,
-the runner resolves names to C++ member pointers before timing. With
-`--stringevents`, the lookup is part of the measurement, as it is for the
-named-event APIs of uSCXML and Qt. Qt's measurement also includes its event-loop
-work, not just queue submission. These numbers characterize
-the tested charts and APIs; they are not a general ranking of SCXML engines.
+The controller has three concurrently active regions: equipment control,
+sensor monitoring, and communications monitoring. It exercises normal startup
+and shutdown, a fault and recovery, and independent changes in the monitors.
+In default scxmlcc mode, the runner resolves names to C++ member pointers
+before timing. With `--stringevents`, the lookup is part of the measurement,
+as it is for named-event dispatch in the other engines. uSCXML's generated C
+runner uses a small host adapter to supply and match events. Qt's measurement
+also includes its event-loop work, not just queue submission. These numbers
+characterize the tested charts and APIs: scxmlcc led on the flat switch,
+while uSCXML's generated C led on the parallel controller. The controller
+does not measure how performance scales with the number of parallel regions.
 See the [setup instructions](../performance-test/README.md#run-the-comparison),
 then run `taskset -c 4 make -C performance-test run SAMPLES=7 CYCLES=50000`
 (substitute a CPU available on your machine) to regenerate the summary and raw samples.

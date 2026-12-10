@@ -8,7 +8,7 @@ CMAKE ?= cmake
 PYTHON ?= python3
 JOBS ?= 4
 CXXFLAGS ?= -O3 -DNDEBUG
-ENGINES ?= scxmlcc scxmlcc-string uscxml qt
+ENGINES ?= scxmlcc scxmlcc-string uscxml-large uscxml-fast uscxml-c qt
 CHARTS ?= flat controller
 CYCLES ?= 10000
 SAMPLES ?= 5
@@ -19,8 +19,9 @@ STRESS_BUILD_TIMEOUT ?= 600
 
 include $(ROOT)/versions.mk
 include $(ROOT)/uscxml.mk
+include $(ROOT)/uscxml-c.mk
 
-unknown_engines := $(filter-out scxmlcc scxmlcc-string uscxml qt,$(ENGINES))
+unknown_engines := $(filter-out scxmlcc scxmlcc-string uscxml uscxml-large uscxml-fast uscxml-c qt,$(ENGINES))
 ifneq ($(strip $(unknown_engines)),)
 $(error Unknown engines: $(unknown_engines))
 endif
@@ -36,7 +37,7 @@ help:
 	@echo 'make fetch | build | smoke | run | stress'
 	@echo 'See README.md for prerequisites and benchmark settings (ENGINES, CHARTS, CYCLES, SAMPLES).'
 
-fetch: $(addprefix fetch-,$(filter-out scxmlcc scxmlcc-string,$(ENGINES)))
+fetch: $(if $(filter uscxml uscxml-%,$(ENGINES)),fetch-uscxml) $(if $(filter qt,$(ENGINES)),fetch-qt)
 build: $(addprefix build-,$(ENGINES))
 
 smoke: build
@@ -45,6 +46,7 @@ smoke: build
 run: build
 	$(PYTHON) "$(ROOT)/results.py" run --root "$(ROOT)" --build "$(BUILD)" --engines $(ENGINES) --charts $(CHARTS) --timeout $(TIMEOUT) \
 		--cycles $(CYCLES) --samples $(SAMPLES) --cxx "$(CXX)" --cxxflags="$(CXXFLAGS)" --scxmlcc "$(SCXMLCC)" \
+		--cc "$(CC)" --cflags="$(CFLAGS)" \
 		--uscxml-ref "$(USCXML_REF)" --qt-ref "$(if $(filter 1,$(QT_SYSTEM_SCXML)),system Qt 6.4.2,$(QT_REF))"
 
 build-scxmlcc: $(addprefix $(BUILD)/bin/scxmlcc-pointer-,$(CHARTS))

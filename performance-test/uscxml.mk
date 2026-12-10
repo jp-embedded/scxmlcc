@@ -10,7 +10,7 @@ ifneq ($(strip $(USCXML_SDK)),)
 USCXML_CMAKE_PREFIX_ARG := -DCMAKE_PREFIX_PATH="$(USCXML_SDK)"
 endif
 
-.PHONY: fetch-uscxml build-uscxml
+.PHONY: fetch-uscxml build-uscxml build-uscxml-large build-uscxml-fast build-uscxml-library
 
 fetch-uscxml:
 	@mkdir -p "$(dir $(USCXML_SOURCE))"
@@ -31,8 +31,8 @@ fetch-uscxml:
 	fi
 	@test "$$(git -C "$(USCXML_SOURCE)" rev-parse HEAD)" = "$(USCXML_REF)"
 
-$(BUILD)/bin/uscxml: $(ROOT)/adapters/uscxml.cpp $(ROOT)/benchmark.hpp fetch-uscxml
-	@mkdir -p "$(USCXML_BUILD)" "$(BUILD)/bin"
+build-uscxml-library: fetch-uscxml
+	@mkdir -p "$(USCXML_BUILD)"
 	$(CMAKE) -S "$(ROOT)/adapters/uscxml" -B "$(BUILD)/uscxml-dependency-check" \
 		-DUSCXML_SOURCE="$(USCXML_SOURCE)" -DCMAKE_CXX_COMPILER="$(CXX)" \
 		$(USCXML_CMAKE_PREFIX_ARG)
@@ -48,9 +48,14 @@ $(BUILD)/bin/uscxml: $(ROOT)/adapters/uscxml.cpp $(ROOT)/benchmark.hpp fetch-usc
 		-DWITH_DM_LUA=OFF -DWITH_DM_PYTHON=OFF -DWITH_DM_PROMELA=OFF \
 		-DBUILD_MINIMAL=ON
 	$(CMAKE) --build "$(USCXML_BUILD)" --parallel "$(JOBS)" --target uscxml
+
+$(BUILD)/bin/uscxml-large $(BUILD)/bin/uscxml-fast: $(BUILD)/bin/uscxml-%: $(ROOT)/adapters/uscxml.cpp $(ROOT)/benchmark.hpp build-uscxml-library
+	@mkdir -p "$(@D)"
 	$(CXX) $(CXXFLAGS) -std=c++11 -I"$(ROOT)" \
 		-I"$(USCXML_SOURCE)/src" -I"$(USCXML_SOURCE)/contrib/src" -I"$(USCXML_BUILD)" \
-		"$(ROOT)/adapters/uscxml.cpp" -L"$(USCXML_BUILD)/lib" \
+		'-DUSCXML_MICROSTEPPER="$*"' "$<" -L"$(USCXML_BUILD)/lib" \
 		-Wl,-rpath,"$(USCXML_BUILD)/lib" -luscxml -o "$@"
 
-build-uscxml: $(BUILD)/bin/uscxml
+build-uscxml: build-uscxml-large
+build-uscxml-large: $(BUILD)/bin/uscxml-large
+build-uscxml-fast: $(BUILD)/bin/uscxml-fast

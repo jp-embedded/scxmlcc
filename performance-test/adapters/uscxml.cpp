@@ -1,7 +1,9 @@
 #include "benchmark.hpp"
 
 #include <uscxml/Interpreter.h>
+#include <uscxml/interpreter/InterpreterImpl.h>
 #include <uscxml/messages/Event.h>
+#include <uscxml/plugins/Factory.h>
 
 #include <memory>
 #include <string>
@@ -11,7 +13,10 @@ namespace {
 class USCXMLMachine : public benchmark::Machine {
 public:
    explicit USCXMLMachine(const std::string& chart)
-      : interpreter_(uscxml::Interpreter::fromURL(chart)) {
+       : interpreter_(uscxml::Interpreter::fromURL(chart)) {
+      interpreter_.getActionLanguage()->microStepper =
+         uscxml::Factory::getInstance()->createMicroStepper(
+            USCXML_MICROSTEPPER, interpreter_.getImpl().get());
       stepToStable();
    }
 

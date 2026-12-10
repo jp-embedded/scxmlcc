@@ -58,6 +58,8 @@ def main():
     parser.add_argument("--samples", type=int)
     parser.add_argument("--cxx")
     parser.add_argument("--cxxflags")
+    parser.add_argument("--cc")
+    parser.add_argument("--cflags")
     parser.add_argument("--scxmlcc", type=Path)
     parser.add_argument("--uscxml-ref")
     parser.add_argument("--qt-ref")
@@ -76,6 +78,8 @@ def main():
             binary = {
                 "scxmlcc": f"scxmlcc-pointer-{chart}",
                 "scxmlcc-string": f"scxmlcc-string-{chart}",
+                "uscxml": "uscxml-large",
+                "uscxml-c": f"uscxml-c-{chart}",
             }.get(engine, engine)
             args = [opts.build / "bin" / binary, scxml, trace]
             command(args, opts.timeout)
@@ -120,8 +124,15 @@ def main():
         metadata["scxmlcc_version"] = command(
             [opts.scxmlcc, "--version"], opts.timeout
         ).splitlines()[0]
-    if "uscxml" in opts.engines:
+    if any(
+        engine == "uscxml" or engine.startswith("uscxml-") for engine in opts.engines
+    ):
         metadata["uscxml_revision"] = opts.uscxml_ref
+    if "uscxml-c" in opts.engines:
+        metadata["c_compiler"] = command(
+            [*shlex.split(opts.cc), "--version"], opts.timeout
+        ).splitlines()[0]
+        metadata["c_flags"] = opts.cflags
     if "qt" in opts.engines:
         metadata["qt_scxml_revision"] = opts.qt_ref
 
