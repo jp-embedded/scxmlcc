@@ -499,7 +499,7 @@ Where `my_machine` is your state machine and `1234` is the tcp port to use. This
 ## Performance
 
 The [performance harness](../performance-test/README.md) runs the same SCXML
-charts and named event sequences on scxmlcc, the uSCXML interpreter, and Qt
+charts and event sequences on scxmlcc, the uSCXML interpreter, and Qt
 SCXML. It checks the active states after each event before timing. The measured
 interval includes processing each event until the machine is stable, but not
 loading the chart, constructing the machine, warming up, or checking the states.
@@ -509,13 +509,17 @@ One run on an AMD Ryzen Threadripper PRO 7955WX (Ubuntu 24.04, GCC 13.3,
 
 | Implementation | Flat switch (ns/event) | Equipment controller (ns/event) |
 | --- | ---: | ---: |
-| scxmlcc (`bfddc1a`, `--stringevents`) | 14.4 | 319.4 |
-| uSCXML (`11013b76`, interpreter) | 590.3 | 1,066.4 |
-| Qt SCXML 6.4.2 (runtime-loaded) | 2,914.8 | 3,308.7 |
+| scxmlcc (`f538b9b`, default member pointers) | 10.7 | 327.1 |
+| scxmlcc (`f538b9b`, `--stringevents`) | 15.2 | 335.1 |
+| uSCXML (`11013b76`, interpreter) | 613.9 | 1,128.3 |
+| Qt SCXML 6.4.2 (runtime-loaded) | 2,932.2 | 3,332.7 |
 
 The controller exercises normal startup and shutdown, a fault and recovery,
-and independent sensor and communications states. Qt's measurement includes
-its event-loop work, not just queue submission. These numbers characterize
+and independent sensor and communications states. In default scxmlcc mode,
+the runner resolves names to C++ member pointers before timing. With
+`--stringevents`, the lookup is part of the measurement, as it is for the
+named-event APIs of uSCXML and Qt. Qt's measurement also includes its event-loop
+work, not just queue submission. These numbers characterize
 the tested charts and APIs; they are not a general ranking of SCXML engines.
 See the [setup instructions](../performance-test/README.md#run-the-comparison),
 then run `taskset -c 4 make -C performance-test run SAMPLES=7 CYCLES=50000`
@@ -535,4 +539,4 @@ In a five-second scxmlcc run on the machine above, all six fixtures completed:
 | LCCA | 163,080 | 1,099 | 5.13 |
 
 These are deliberately extreme eventless workloads. The rates are not
-comparable to the named-event latency measurements above.
+comparable to the event dispatch measurements above.

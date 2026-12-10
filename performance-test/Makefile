@@ -8,7 +8,7 @@ CMAKE ?= cmake
 PYTHON ?= python3
 JOBS ?= 4
 CXXFLAGS ?= -O3 -DNDEBUG
-ENGINES ?= scxmlcc uscxml qt
+ENGINES ?= scxmlcc scxmlcc-string uscxml qt
 CHARTS ?= flat controller
 CYCLES ?= 10000
 SAMPLES ?= 5
@@ -20,7 +20,7 @@ STRESS_BUILD_TIMEOUT ?= 600
 include $(ROOT)/versions.mk
 include $(ROOT)/uscxml.mk
 
-unknown_engines := $(filter-out scxmlcc uscxml qt,$(ENGINES))
+unknown_engines := $(filter-out scxmlcc scxmlcc-string uscxml qt,$(ENGINES))
 ifneq ($(strip $(unknown_engines)),)
 $(error Unknown engines: $(unknown_engines))
 endif
@@ -31,12 +31,12 @@ QT_SDK ?=
 QT_PREFIX := $(BUILD)/qt-prefix
 QT_SYSTEM_SCXML ?= 0
 
-.PHONY: help fetch build smoke run stress build-scxmlcc fetch-qt build-qt
+.PHONY: help fetch build smoke run stress build-scxmlcc build-scxmlcc-string fetch-qt build-qt
 help:
 	@echo 'make fetch | build | smoke | run | stress'
 	@echo 'See README.md for prerequisites and benchmark settings (ENGINES, CHARTS, CYCLES, SAMPLES).'
 
-fetch: $(addprefix fetch-,$(filter-out scxmlcc,$(ENGINES)))
+fetch: $(addprefix fetch-,$(filter-out scxmlcc scxmlcc-string,$(ENGINES)))
 build: $(addprefix build-,$(ENGINES))
 
 smoke: build
@@ -47,7 +47,8 @@ run: build
 		--cycles $(CYCLES) --samples $(SAMPLES) --cxx "$(CXX)" --cxxflags="$(CXXFLAGS)" --scxmlcc "$(SCXMLCC)" \
 		--uscxml-ref "$(USCXML_REF)" --qt-ref "$(if $(filter 1,$(QT_SYSTEM_SCXML)),system Qt 6.4.2,$(QT_REF))"
 
-build-scxmlcc: $(addprefix $(BUILD)/bin/scxmlcc-,$(CHARTS))
+build-scxmlcc: $(addprefix $(BUILD)/bin/scxmlcc-pointer-,$(CHARTS))
+build-scxmlcc-string: $(addprefix $(BUILD)/bin/scxmlcc-string-,$(CHARTS))
 
 ifeq ($(SCXMLCC),$(BUILD)/compiler/src/scxmlcc)
 .PHONY: compiler
@@ -58,7 +59,11 @@ $(SCXMLCC): compiler
 	@test -x "$@"
 endif
 
-$(BUILD)/generated/%.h: $(ROOT)/charts/%.scxml $(SCXMLCC)
+$(BUILD)/generated/%-pointer.h: $(ROOT)/charts/%.scxml $(SCXMLCC)
+	@mkdir -p "$(@D)"
+	"$(SCXMLCC)" -o "$@" "$<"
+
+$(BUILD)/generated/%-string.h: $(ROOT)/charts/%.scxml $(SCXMLCC)
 	@mkdir -p "$(@D)"
 	"$(SCXMLCC)" --stringevents -o "$@" "$<"
 
@@ -66,11 +71,23 @@ $(BUILD)/generated/%.inc: $(ROOT)/charts/%.scxml $(ROOT)/state-checks.py
 	@mkdir -p "$(@D)"
 	$(PYTHON) "$(ROOT)/state-checks.py" "$<" "$@"
 
-.PRECIOUS: $(BUILD)/generated/%.h $(BUILD)/generated/%.inc
-$(BUILD)/bin/scxmlcc-%: $(ROOT)/adapters/scxmlcc.cpp $(ROOT)/benchmark.hpp $(BUILD)/generated/%.h $(BUILD)/generated/%.inc
+$(BUILD)/generated/%.events.inc: $(ROOT)/charts/%.scxml $(ROOT)/state-checks.py
 	@mkdir -p "$(@D)"
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -std=c++17 -I"$(ROOT)" -I"$(BUILD)/generated" \
-		'-DBENCHMARK_HEADER="$*.h"' '-DBENCHMARK_STATES="$*.inc"' '-DBENCHMARK_CHART="$*"' -DBENCHMARK_CLASS=sc_$* \
+	$(PYTHON) "$(ROOT)/state-checks.py" "$<" "$@" events
+
+.PRECIOUS: $(BUILD)/generated/%-pointer.h $(BUILD)/generated/%-string.h $(BUILD)/generated/%.inc
+
+scxmlcc_adapter_flags = $(CPPFLAGS) $(CXXFLAGS) -std=c++17 -I"$(ROOT)" -I"$(BUILD)/generated" \
+	'-DBENCHMARK_STATES="$*.inc"' '-DBENCHMARK_CHART="$*"' -DBENCHMARK_CLASS=sc_$*
+
+$(BUILD)/bin/scxmlcc-pointer-%: $(ROOT)/adapters/scxmlcc.cpp $(ROOT)/benchmark.hpp $(BUILD)/generated/%-pointer.h $(BUILD)/generated/%.inc $(BUILD)/generated/%.events.inc
+	@mkdir -p "$(@D)"
+	$(CXX) $(scxmlcc_adapter_flags) '-DBENCHMARK_HEADER="$*-pointer.h"' '-DBENCHMARK_EVENTS="$*.events.inc"' \
+		"$<" $(LDFLAGS) -o "$@" $(LDLIBS)
+
+$(BUILD)/bin/scxmlcc-string-%: $(ROOT)/adapters/scxmlcc.cpp $(ROOT)/benchmark.hpp $(BUILD)/generated/%-string.h $(BUILD)/generated/%.inc
+	@mkdir -p "$(@D)"
+	$(CXX) $(scxmlcc_adapter_flags) '-DBENCHMARK_HEADER="$*-string.h"' \
 		"$<" $(LDFLAGS) -o "$@" $(LDLIBS)
 
 ifeq ($(QT_SYSTEM_SCXML),1)

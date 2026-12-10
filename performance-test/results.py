@@ -1,4 +1,4 @@
-"""Check shared traces and report steady-state named-event timing."""
+"""Check shared traces and report steady-state event dispatch timing."""
 
 import argparse
 import csv
@@ -73,7 +73,10 @@ def main():
         scxml = opts.root / "charts" / (chart + ".scxml")
         trace = scxml.with_suffix(".trace")
         for engine in opts.engines:
-            binary = "scxmlcc-" + chart if engine == "scxmlcc" else engine
+            binary = {
+                "scxmlcc": f"scxmlcc-pointer-{chart}",
+                "scxmlcc-string": f"scxmlcc-string-{chart}",
+            }.get(engine, engine)
             args = [opts.build / "bin" / binary, scxml, trace]
             command(args, opts.timeout)
             print(f"PASS {engine} / {chart}", flush=True)
@@ -113,7 +116,7 @@ def main():
         "scxmlcc_revision": command([*git, "rev-parse", "HEAD"], opts.timeout),
         "scxmlcc_tree_status": command([*git, "status", "--short"], opts.timeout),
     }
-    if "scxmlcc" in opts.engines:
+    if {"scxmlcc", "scxmlcc-string"}.intersection(opts.engines):
         metadata["scxmlcc_version"] = command(
             [opts.scxmlcc, "--version"], opts.timeout
         ).splitlines()[0]
@@ -132,11 +135,12 @@ def main():
         writer.writerows(rows)
     (results / "environment.json").write_text(json.dumps(metadata, indent=2) + "\n")
     summary = [
-        "# Named-event processing to a stable state",
+        "# Event dispatch to a stable state",
         "",
         f"{metadata['cpu']} · {metadata['compiler']} · {opts.samples} samples of {opts.cycles:,} trace cycles.",
         "",
         "All engines passed the state checks. Setup, warm-up, and checks are outside the timed interval.",
+        "`scxmlcc` uses pre-resolved C++ member pointers; `scxmlcc-string` uses named dispatch.",
         "",
         "| Engine | Chart | Median ns/event | Min–max ns/event |",
         "| --- | --- | ---: | ---: |",

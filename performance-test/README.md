@@ -1,7 +1,7 @@
 # Performance tests
 
 This standalone harness compares scxmlcc-generated C++, the uSCXML interpreter,
-and the Qt SCXML runtime on identical SCXML charts and named events. Nothing here
+and the Qt SCXML runtime on identical SCXML charts and event sequences. Nothing here
 is fetched or built by the regular scxmlcc build or test suite.
 
 ## Run the comparison
@@ -32,7 +32,7 @@ Use the same Make settings consistently across commands. For example:
 
 ```sh
 make -C performance-test run ENGINES=scxmlcc
-make -C performance-test run ENGINES='scxmlcc qt' CHARTS=controller SAMPLES=7 CYCLES=20000
+make -C performance-test run ENGINES='scxmlcc scxmlcc-string' CHARTS=controller SAMPLES=7 CYCLES=20000
 ```
 
 `BUILD` selects the output directory (default: `performance-test/build/`).
@@ -49,10 +49,12 @@ if the uSCXML development dependencies live outside the system search path.
   `toggle`. **Equipment controller:** startup, stop, and fault recovery alongside
   independent sensor and communications monitors. Its repeatable event trace
   also includes targetless and unhandled events that leave the active states unchanged.
-- The adapters use each engine's ordinary named-event API. For Qt, the adapter
-  pumps the event loop until `reachedStableState`; it does not time just
-  `submitEvent()`. scxmlcc is measured with `--stringevents`, not member-pointer
-  dispatch. The uSCXML backend uses its normal interpreter.
+- `scxmlcc` uses default generation and dispatches C++ member pointers. The
+  runner resolves the trace's event names to pointers before checking or timing
+  the trace. `scxmlcc-string` uses `--stringevents` and includes the generated
+  machine's string lookup, making it the closer comparison to the named-event
+  APIs of uSCXML and Qt. For Qt, the adapter pumps the event loop until
+  `reachedStableState`; it does not time just `submitEvent()`.
 - Before any timing, the adapters check the expected active/inactive states
   after each event in the trace. Every timed process repeats that check once,
   warms up by replaying the trace, and times only the dispatch loop. Construction,
@@ -69,6 +71,9 @@ and put a `.trace` file beside it. On each row, list the event followed by all
 atomic state IDs; prefix an ID with `!` when it should be inactive. Use `-` for the
 initial configuration. The last row must describe the initial configuration
 again so the trace can be repeated without resetting the machine.
+Use simple identifier names for events in shared traces. Every trace event must
+appear on a chart transition so the default scxmlcc runner has a member pointer
+for it, even if the event is deliberately unhandled in the active state.
 
 ## Capacity stress tests
 

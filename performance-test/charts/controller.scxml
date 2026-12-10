@@ -3,6 +3,7 @@
     <state id="control" initial="off">
       <transition event="heartbeat" />
       <state id="off">
+        <transition event="diagnostics_poll" />
         <transition event="start" target="starting" />
       </state>
       <state id="starting">

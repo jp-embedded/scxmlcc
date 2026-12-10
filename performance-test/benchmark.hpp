@@ -43,7 +43,8 @@ inline std::vector<Step> read_trace(const char *path)
     return trace;
 }
 
-inline void check(const Machine &machine, const Step &step)
+template<class MachineType>
+void check(const MachineType &machine, const Step &step)
 {
     for (const auto &state : step.states) {
         const bool active = state.front() != '!';
@@ -52,17 +53,18 @@ inline void check(const Machine &machine, const Step &step)
     }
 }
 
-template<class Factory>
-int run(int argc, char **argv, Factory factory)
+template<class Factory, class Prepare>
+int run(int argc, char **argv, Factory factory, Prepare prepare)
 {
     try {
         if (argc != 3 && argc != 4)
             throw std::runtime_error("usage: ADAPTER CHART TRACE [TIMED_CYCLES]");
         const auto trace = read_trace(argv[2]);
         auto machine = factory(argv[1]);
+        const auto dispatch = prepare(*machine, trace);
         check(*machine, trace.front());
         for (std::size_t i = 1; i < trace.size(); ++i) {
-            machine->dispatch(trace[i].event);
+            dispatch(i);
             check(*machine, trace[i]);
         }
         if (argc == 3) return 0;
@@ -74,7 +76,7 @@ int run(int argc, char **argv, Factory factory)
         const auto cycles = std::stoull(count, &consumed);
         if (cycles == 0 || consumed != count.size()) throw std::runtime_error("invalid TIMED_CYCLES");
         const auto replay = [&] {
-            for (std::size_t i = 1; i < trace.size(); ++i) machine->dispatch(trace[i].event);
+            for (std::size_t i = 1; i < trace.size(); ++i) dispatch(i);
         };
         for (int i = 0; i < 64; ++i) replay();
         const auto start = std::chrono::steady_clock::now();
@@ -88,6 +90,14 @@ int run(int argc, char **argv, Factory factory)
         std::cerr << error.what() << '\n';
         return 1;
     }
+}
+
+template<class Factory>
+int run(int argc, char **argv, Factory factory)
+{
+    return run(argc, argv, factory, [](Machine &machine, const std::vector<Step> &trace) {
+        return [&machine, &trace](std::size_t i) { machine.dispatch(trace[i].event); };
+    });
 }
 
 } // namespace benchmark
