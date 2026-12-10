@@ -55,7 +55,7 @@ function (scxmlcc_generator )
      add_custom_command(
           OUTPUT ${output}
           COMMAND ${SCC} ${PARSED_ARG_CLIARGUMENTS} --stringevents -i ${input}  -o ${output}
-          DEPENDS ${input}
+           DEPENDS ${input} ${SCC}
      )
      list(APPEND outputs ${output})
    endforeach()

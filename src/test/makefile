@@ -57,12 +57,6 @@ clean: gtest.clean
 
 $(test.objs): libgtest.a | $(test.gen)
 
-parallel_action_order.h: ../../performance-test/conformance/parallel_action_order.scxml
-	$(SCXMLCC) --stringevents -o $@ $<
-
-cross_region_internal_external.h: ../../performance-test/conformance/cross_region_internal_external.scxml
-	$(SCXMLCC) --stringevents -o $@ $<
-
 test: $(test.objs)
 	$(CXX) -o $@ $^ libgtest.a -lpthread
 
@@ -70,6 +64,12 @@ test: $(test.objs)
 
 include scxml.mk
 include gtest.mk
+
+parallel_action_order.h: ../../performance-test/conformance/parallel_action_order.scxml $(SCXMLCC)
+	$(SCXMLCC) --stringevents -o $@ $<
+
+cross_region_internal_external.h: ../../performance-test/conformance/cross_region_internal_external.scxml $(SCXMLCC)
+	$(SCXMLCC) --stringevents -o $@ $<
 
 %.scxml: %.txml
 	xsltproc cpp.xsl $^ > $@

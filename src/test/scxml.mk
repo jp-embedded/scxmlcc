@@ -17,18 +17,17 @@
 
 SCXMLCC:=../scxmlcc
 
-%.h: %.scxml
+%.h: %.scxml $(SCXMLCC)
 	$(SCXMLCC) --stringevents -o $@ $<
 
-%_t.h: %.scxml
+%_t.h: %.scxml $(SCXMLCC)
 	$(SCXMLCC) --threadsafe   -n t -o $@ $<
 
-%_s.h: %.scxml
+%_s.h: %.scxml $(SCXMLCC)
 	$(SCXMLCC) --stringevents -n s -o $@ $<
 
-%_b.h: %.scxml
+%_b.h: %.scxml $(SCXMLCC)
 	$(SCXMLCC) --baremetal -n b -o $@ $<
 
-%_ts.h: %.scxml
+%_ts.h: %.scxml $(SCXMLCC)
 	$(SCXMLCC) --threadsafe --stringevents -n ts -o $@ $<
-

@@ -17,6 +17,5 @@
 
 SCXMLCC:=../scxmlcc
 
-%.h: %.scxml
+%.h: %.scxml $(SCXMLCC)
 	$(SCXMLCC) -o $@ $<
-
