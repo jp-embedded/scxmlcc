@@ -85,6 +85,18 @@ target_link_libraries(test_scxml
 	gtest_main
     )
 
+# Keep the allocation regression isolated from the gtest runner: it replaces
+# global operator new/new[] to detect allocations during generated dispatch.
+# Do not use scxmlcc_generator here; it enables --stringevents.
+set(allocation_chart "${CMAKE_CURRENT_SOURCE_DIR}/fixed_capacity_parallel_lists.scxml")
+set(allocation_header "${CMAKE_CURRENT_BINARY_DIR}/fixed_capacity_parallel_lists.h")
+add_custom_command(OUTPUT "${allocation_header}"
+  COMMAND scxmlcc -i "${allocation_chart}" -o "${allocation_header}"
+  DEPENDS scxmlcc "${allocation_chart}"
+  VERBATIM)
+add_executable(test_fixed_capacity_parallel_lists fixed_capacity_parallel_lists.cpp "${allocation_header}")
+
 add_test(scxml_tests test_scxml)
+add_test(NAME fixed_capacity_parallel_lists COMMAND test_fixed_capacity_parallel_lists)
 add_test(NAME scxml_parser_tests COMMAND ${CMAKE_COMMAND}
   -DSCXMLCC=$<TARGET_FILE:scxmlcc> -P ${CMAKE_CURRENT_SOURCE_DIR}/parser-tests.cmake)

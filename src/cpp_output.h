@@ -62,8 +62,9 @@ class cpp_output {
 	void gen_state_parallel_base();
 	void gen_state_actions_base();
 	void gen_transition_base();
+	void gen_parallel_state_list(std::size_t capacity);
 	void gen_parallel_transition(const std::string &type, const std::string &actions, bool has_target);
-	void gen_parallel_selection();
+	void gen_parallel_selection(std::size_t capacity);
 	void gen_parallel_dispatch();
 	void gen_state(const scxml_parser::state &state, std::size_t first_transition, bool has_children);
 	void gen_with_begin(bool cond);

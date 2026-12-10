@@ -109,6 +109,11 @@ another engine supported by the harness, set `PARALLEL_ENGINES`, for example
 and sample count can be overridden with `PARALLEL_REGIONS`,
 `PARALLEL_WORKLOADS`, `PARALLEL_CYCLES`, and `PARALLEL_SAMPLES`.
 
+Set `PARALLEL_WORKLOADS=switch_config` to alternate between two parallel
+configurations of the same width. Each event exits one configuration and
+enters the other at full width. Unlike `toggle_all`, this exercises the path
+that removes exited states and inserts newly entered siblings.
+
 ### Adding a shared chart
 
 To add another shared chart, use SCXML constructs supported by all selected

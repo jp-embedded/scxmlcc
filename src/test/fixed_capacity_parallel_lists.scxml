@@ -1,0 +1,40 @@
+<scxml initial="session" name="fixed_capacity_parallel_lists" version="1.0" xmlns="http://www.w3.org/2005/07/scxml">
+  <state id="session" initial="config_a">
+    <state id="config_a">
+      <parallel id="parallel_a">
+        <state id="a_left" initial="a_left_leaf">
+          <state id="a_left_leaf">
+            <transition event="to_b" target="b_left_leaf"/>
+          </state>
+        </state>
+        <state id="a_nested_region">
+          <parallel id="nested_a">
+            <state id="a_nested_one"/>
+            <state id="a_nested_two"/>
+          </parallel>
+        </state>
+        <state id="a_right" initial="a_right_leaf">
+          <state id="a_right_leaf"/>
+        </state>
+      </parallel>
+    </state>
+    <state id="config_b">
+      <parallel id="parallel_b">
+        <state id="b_left" initial="b_left_leaf">
+          <state id="b_left_leaf">
+            <transition event="to_a" target="a_left_leaf"/>
+          </state>
+        </state>
+        <state id="b_nested_region">
+          <parallel id="nested_b">
+            <state id="b_nested_one"/>
+            <state id="b_nested_two"/>
+          </parallel>
+        </state>
+        <state id="b_right" initial="b_right_leaf">
+          <state id="b_right_leaf"/>
+        </state>
+      </parallel>
+    </state>
+  </state>
+</scxml>

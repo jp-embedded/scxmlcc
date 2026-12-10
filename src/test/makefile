@@ -23,7 +23,8 @@ CPPFLAGS += -std=c++17 -isystem gtest-1.8.1/include -pthread
 test.objs := test.o test_b.o test_t.o test_s.o test_ts.o
 
 test.txml := $(wildcard *.txml)
-test.scxml := $(wildcard *.scxml) 
+# The allocation regression has a standalone CMake runner.
+test.scxml := $(filter-out fixed_capacity_parallel_lists.scxml,$(wildcard *.scxml))
 
 # Using timer_switch from examples
 test.scxml += ../examples/timer_switch.scxml

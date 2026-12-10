@@ -18,6 +18,25 @@ def active_states(regions, active):
 
 
 def chart_text(name, regions, workload):
+    if workload == "switch_config":
+        chunks = [
+            f'<scxml name="{name}" version="1.0" datamodel="null" initial="config_a" '
+            'xmlns="http://www.w3.org/2005/07/scxml">',
+        ]
+        for side, other in (("a", "b"), ("b", "a")):
+            chunks.append(f'  <parallel id="config_{side}">')
+            for region in range(regions):
+                state = f"{side}_r{region}"
+                if region == 0:
+                    chunks.append(
+                        f'    <state id="{state}">'
+                        f'<transition event="swap_config" target="{other}_r0" /></state>'
+                    )
+                else:
+                    chunks.append(f'    <state id="{state}" />')
+            chunks.append("  </parallel>")
+        return "\n".join((*chunks, "</scxml>", ""))
+
     transition_events = [
         "toggle" if workload == "toggle_all" else f"toggle_r{region}"
         for region in range(regions)
@@ -43,6 +62,21 @@ def chart_text(name, regions, workload):
 
 
 def trace_text(regions, workload):
+    if workload == "switch_config":
+
+        def configuration(side):
+            return " ".join(
+                ("" if group == side else "!") + state
+                for group in ("a", "b")
+                for state in (
+                    f"config_{group}",
+                    *(f"{group}_r{i}" for i in range(regions)),
+                )
+            )
+
+        config_a, config_b = (configuration(side) for side in ("a", "b"))
+        return f"- {config_a}\nswap_config {config_b}\nswap_config {config_a}\n"
+
     active = [False] * regions
     lines = ["- " + active_states(regions, active)]
     order = range(regions) if workload == "toggle_one" else (None,)
@@ -70,7 +104,10 @@ def main():
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--regions", nargs="+", type=int, required=True)
     parser.add_argument(
-        "--workloads", nargs="+", choices=("toggle_one", "toggle_all"), required=True
+        "--workloads",
+        nargs="+",
+        choices=("toggle_one", "toggle_all", "switch_config"),
+        required=True,
     )
     args = parser.parse_args()
     if any(regions < 2 for regions in args.regions):

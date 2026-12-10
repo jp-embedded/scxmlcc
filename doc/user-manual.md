@@ -92,6 +92,15 @@ Parallel machines maintain a list of active states and select transitions across
 
 The `<parallel>` element encapsulates a set of child states which are simultaneously active.
 
+Generated machines store the active states and any siblings being entered in
+fixed-capacity lists sized from the chart. These lists do not allocate from
+the heap. `model.cur_state` still supports indexing, iteration, and `size()`,
+but it is no longer a `std::vector`. Event queues are separate and still use
+the supplied `std::pmr::memory_resource` in C++17 mode. Their capacity is not
+inferred from the chart. This is not a general no-heap guarantee: model strings
+can allocate during construction, and string events, tracing, and user code
+may allocate separately.
+
 #### Attributes
 
 ##### `id`
@@ -534,11 +543,11 @@ then run `taskset -c 4 make -C performance-test run SAMPLES=7 CYCLES=50000`
 
 The [scaling suite](../performance-test/README.md#parallel-region-dispatch-scaling)
 generates charts with independent on/off regions. Each event changes either
-one region (`toggle_one`) or every region (`toggle_all`). The table compares
-scxmlcc's default member-pointer dispatch before and after the parallel
-dispatcher was changed to select each transition once and execute it directly.
-Baseline: `5a7819a`. Both runs used the machine and optimization flags above,
-pinned to CPU 4, with seven samples of 10,000 trace cycles per workload.
+one region (`toggle_one`) or every region (`toggle_all`). The first table
+isolates the earlier dispatcher refactor by comparing the original dispatcher
+(`5a7819a`) with select-once dispatch and vector storage (`5e40ae7`). Both
+runs used the machine and optimization flags above, pinned to CPU 4, with
+seven samples of 10,000 trace cycles per workload.
 
 | Parallel regions | One reacts, before (ns/event) | One reacts, after | All react, before (ns/event) | All react, after |
 | ---: | ---: | ---: | ---: | ---: |
@@ -551,6 +560,37 @@ The two workloads use different event sequences, so compare before and after
 within each workload. These are local transitions within each region; transitions
 that exit a parallel state still have more work to do. Reproduce the current
 run with `taskset -c 4 make -C performance-test parallel`.
+
+#### Fixed-capacity state storage
+
+This separate comparison keeps the select-once dispatcher on both sides and
+changes only how the active states and entering siblings are stored. The
+`switch_config` workload alternates between two full-width parallel
+configurations, exercising exits and sibling insertion. Times are median
+ns/event over nine samples of 50,000 trace cycles on the same machine and CPU.
+
+| Regions | One reacts: vector → array | All react: vector → array | Switch configurations: vector → array |
+| ---: | ---: | ---: | ---: |
+| 2 | 21.6 → 20.9 | 25.5 → 22.9 | 39.8 → 28.5 |
+| 4 | 36.9 → 26.4 | 38.2 → 37.8 | 77.9 → 65.3 |
+| 8 | 91.7 → 84.5 | 153.8 → 87.0 | 181.4 → 184.8 |
+| 16 | 190.9 → 189.9 | 356.2 → 325.9 | 577.5 → 608.1 |
+
+The change gives bounded storage, not a universal speedup. In a separate
+four-leaf nested test, initialization and 64 switches with pointer dispatch
+and fixed-buffer PMR queues went from **132 global allocation calls to zero**
+after construction. `sizeof(machine)` rose from 272 to 288 bytes; this excludes
+the event-queue buffer and the old vectors' heap storage. To reproduce the
+timing run:
+
+```sh
+taskset -c 4 make -C performance-test parallel \
+  PARALLEL_WORKLOADS='toggle_one toggle_all switch_config' \
+  PARALLEL_SAMPLES=9 PARALLEL_CYCLES=50000
+```
+
+Set `SCXMLCC` to the compiler built from `5e40ae7` and use a separate `BUILD`
+directory to repeat the vector baseline.
 
 ### Eventless stress tests
 
